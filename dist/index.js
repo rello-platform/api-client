@@ -3282,7 +3282,8 @@ var publicCheckoutRequestSchema = z9.object({
   }),
   idempotencyKey: z9.string().min(8).max(128),
   browserBinding: z9.string().regex(BROWSER_BINDING_RE).optional(),
-  metadata: z9.record(z9.string(), z9.unknown()).optional(),
+  // A metadata that is not an object was ignored by the hand parser; it still is (never a refusal).
+  metadata: z9.record(z9.string(), z9.unknown()).optional().catch(void 0),
   homeownerTier: z9.unknown().optional(),
   addOns: z9.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional()
 }).superRefine((body, ctx) => {

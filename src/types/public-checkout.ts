@@ -105,7 +105,8 @@ export const publicCheckoutRequestSchema = z
     }),
     idempotencyKey: z.string().min(8).max(128),
     browserBinding: z.string().regex(BROWSER_BINDING_RE).optional(),
-    metadata: z.record(z.string(), z.unknown()).optional(),
+    // A metadata that is not an object was ignored by the hand parser; it still is (never a refusal).
+    metadata: z.record(z.string(), z.unknown()).optional().catch(undefined),
     homeownerTier: z.unknown().optional(),
     addOns: z.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional(),
   })

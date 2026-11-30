@@ -3488,7 +3488,8 @@ var publicCheckoutRequestSchema = import_zod9.z.object({
   }),
   idempotencyKey: import_zod9.z.string().min(8).max(128),
   browserBinding: import_zod9.z.string().regex(BROWSER_BINDING_RE).optional(),
-  metadata: import_zod9.z.record(import_zod9.z.string(), import_zod9.z.unknown()).optional(),
+  // A metadata that is not an object was ignored by the hand parser; it still is (never a refusal).
+  metadata: import_zod9.z.record(import_zod9.z.string(), import_zod9.z.unknown()).optional().catch(void 0),
   homeownerTier: import_zod9.z.unknown().optional(),
   addOns: import_zod9.z.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional()
 }).superRefine((body, ctx) => {

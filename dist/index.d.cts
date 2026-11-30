@@ -5100,7 +5100,7 @@ declare const publicCheckoutRequestSchema: z.ZodObject<{
     }, z.core.$strip>;
     idempotencyKey: z.ZodString;
     browserBinding: z.ZodOptional<z.ZodString>;
-    metadata: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+    metadata: z.ZodCatch<z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>>;
     homeownerTier: z.ZodOptional<z.ZodUnknown>;
     addOns: z.ZodOptional<z.ZodArray<z.ZodObject<{
         catalogKey: z.ZodEnum<{
