@@ -3244,6 +3244,87 @@ var EMBED_TOKEN_REFRESH_MESSAGE = "pfp-embed:token-refresh";
 var EMBED_TOKEN_MESSAGE = "pfp-embed:token";
 var EMBED_SESSION_EXPIRED_MESSAGE = "pfp-embed:session-expired";
 
+// src/types/public-checkout.ts
+import { z as z9 } from "zod";
+var PUBLIC_CHECKOUT_ADDON_KEYS = ["check-your-rate", "pfp-extra-signature"];
+var PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY = 100;
+var PUBLIC_CHECKOUT_CYR_QUANTITY = 1;
+var PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
+  "addon_not_offered",
+  "addon_included_in_plan",
+  "addon_quantity_out_of_range",
+  "addon_price_not_configured",
+  "addon_duplicate",
+  "idempotency_key_reused"
+];
+var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
+  addon_not_offered: 400,
+  addon_included_in_plan: 400,
+  addon_quantity_out_of_range: 400,
+  addon_price_not_configured: 409,
+  addon_duplicate: 400,
+  idempotency_key_reused: 409
+};
+var publicCheckoutAddOnSchema = z9.object({
+  catalogKey: z9.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
+  quantity: z9.number().int().min(1).max(PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY)
+}).strict();
+var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+var BROWSER_BINDING_RE = /^[0-9a-f]{64}$/;
+var CODE_PARAM = "publicCheckoutCode";
+var publicCheckoutRequestSchema = z9.object({
+  appSlug: z9.string(),
+  planSlug: z9.string().refine((s) => s.trim().length > 0, { message: "planSlug must not be blank" }),
+  billingCycle: z9.enum(["MONTHLY", "ANNUAL"]),
+  customer: z9.object({
+    email: z9.string().refine((s) => s.trim().length > 0 && EMAIL_RE.test(s), { message: "customer.email must be a valid email" }),
+    name: z9.string().optional().catch(void 0)
+  }),
+  idempotencyKey: z9.string().min(8).max(128),
+  browserBinding: z9.string().regex(BROWSER_BINDING_RE).optional(),
+  metadata: z9.record(z9.string(), z9.unknown()).optional(),
+  homeownerTier: z9.unknown().optional(),
+  addOns: z9.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional()
+}).superRefine((body, ctx) => {
+  const seen = /* @__PURE__ */ new Set();
+  (body.addOns ?? []).forEach((line, i) => {
+    if (seen.has(line.catalogKey)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["addOns", i, "catalogKey"],
+        message: `${line.catalogKey} is listed twice`,
+        params: { [CODE_PARAM]: "addon_duplicate" }
+      });
+    }
+    seen.add(line.catalogKey);
+    if (line.catalogKey === "check-your-rate" && line.quantity !== PUBLIC_CHECKOUT_CYR_QUANTITY) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["addOns", i, "quantity"],
+        message: `check-your-rate is bought one page at a time at signup (quantity ${PUBLIC_CHECKOUT_CYR_QUANTITY})`,
+        params: { [CODE_PARAM]: "addon_quantity_out_of_range" }
+      });
+    }
+  });
+});
+function publicCheckoutAddOnIssueCode(issue) {
+  if (issue.path[0] !== "addOns") return null;
+  const named = issue.params?.[CODE_PARAM];
+  if (typeof named === "string" && PUBLIC_CHECKOUT_ADDON_ERROR_CODES.includes(named)) {
+    return named;
+  }
+  if (issue.path.length === 1 && issue.code === "too_big") return "addon_duplicate";
+  if (issue.path.length === 3 && issue.path[2] === "quantity") return "addon_quantity_out_of_range";
+  return "addon_not_offered";
+}
+var publicCheckoutPricingAddOnSchema = z9.object({
+  catalogKey: z9.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
+  name: z9.string(),
+  monthlyPriceCents: z9.number().int().nonnegative().nullable(),
+  yearlyPriceCents: z9.number().int().nonnegative().nullable(),
+  maxQuantity: z9.number().int().nonnegative().nullable()
+});
+
 // src/index.ts
 function createRelloClient(config) {
   return new RelloClient(config);
@@ -3286,6 +3367,11 @@ export {
   PLAN_TRIAL_START_ERROR_CODES,
   PREVIEW_STALE_REASONS,
   PROPERTY_AUTOFILL_FIELD_KEYS,
+  PUBLIC_CHECKOUT_ADDON_ERROR_CODES,
+  PUBLIC_CHECKOUT_ADDON_ERROR_STATUS,
+  PUBLIC_CHECKOUT_ADDON_KEYS,
+  PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY,
+  PUBLIC_CHECKOUT_CYR_QUANTITY,
   PlanSwitchApiError,
   ROSTER_ERROR_CODES,
   RelloAuthError,
@@ -3389,6 +3475,10 @@ export {
   planTrialStateSchema,
   previewStaleErrorSchema,
   provisionedAgentSchema,
+  publicCheckoutAddOnIssueCode,
+  publicCheckoutAddOnSchema,
+  publicCheckoutPricingAddOnSchema,
+  publicCheckoutRequestSchema,
   quoteVersion,
   registrationConflict,
   resetImplicitApiKeyUses,

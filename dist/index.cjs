@@ -54,6 +54,11 @@ __export(index_exports, {
   PLAN_TRIAL_START_ERROR_CODES: () => PLAN_TRIAL_START_ERROR_CODES,
   PREVIEW_STALE_REASONS: () => PREVIEW_STALE_REASONS,
   PROPERTY_AUTOFILL_FIELD_KEYS: () => PROPERTY_AUTOFILL_FIELD_KEYS,
+  PUBLIC_CHECKOUT_ADDON_ERROR_CODES: () => PUBLIC_CHECKOUT_ADDON_ERROR_CODES,
+  PUBLIC_CHECKOUT_ADDON_ERROR_STATUS: () => PUBLIC_CHECKOUT_ADDON_ERROR_STATUS,
+  PUBLIC_CHECKOUT_ADDON_KEYS: () => PUBLIC_CHECKOUT_ADDON_KEYS,
+  PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY: () => PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY,
+  PUBLIC_CHECKOUT_CYR_QUANTITY: () => PUBLIC_CHECKOUT_CYR_QUANTITY,
   PlanSwitchApiError: () => PlanSwitchApiError,
   ROSTER_ERROR_CODES: () => ROSTER_ERROR_CODES,
   RelloAuthError: () => RelloAuthError,
@@ -157,6 +162,10 @@ __export(index_exports, {
   planTrialStateSchema: () => planTrialStateSchema,
   previewStaleErrorSchema: () => previewStaleErrorSchema,
   provisionedAgentSchema: () => provisionedAgentSchema,
+  publicCheckoutAddOnIssueCode: () => publicCheckoutAddOnIssueCode,
+  publicCheckoutAddOnSchema: () => publicCheckoutAddOnSchema,
+  publicCheckoutPricingAddOnSchema: () => publicCheckoutPricingAddOnSchema,
+  publicCheckoutRequestSchema: () => publicCheckoutRequestSchema,
   quoteVersion: () => quoteVersion,
   registrationConflict: () => registrationConflict,
   resetImplicitApiKeyUses: () => resetImplicitApiKeyUses,
@@ -3441,6 +3450,87 @@ var EMBED_TOKEN_REFRESH_MESSAGE = "pfp-embed:token-refresh";
 var EMBED_TOKEN_MESSAGE = "pfp-embed:token";
 var EMBED_SESSION_EXPIRED_MESSAGE = "pfp-embed:session-expired";
 
+// src/types/public-checkout.ts
+var import_zod9 = require("zod");
+var PUBLIC_CHECKOUT_ADDON_KEYS = ["check-your-rate", "pfp-extra-signature"];
+var PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY = 100;
+var PUBLIC_CHECKOUT_CYR_QUANTITY = 1;
+var PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
+  "addon_not_offered",
+  "addon_included_in_plan",
+  "addon_quantity_out_of_range",
+  "addon_price_not_configured",
+  "addon_duplicate",
+  "idempotency_key_reused"
+];
+var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
+  addon_not_offered: 400,
+  addon_included_in_plan: 400,
+  addon_quantity_out_of_range: 400,
+  addon_price_not_configured: 409,
+  addon_duplicate: 400,
+  idempotency_key_reused: 409
+};
+var publicCheckoutAddOnSchema = import_zod9.z.object({
+  catalogKey: import_zod9.z.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
+  quantity: import_zod9.z.number().int().min(1).max(PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY)
+}).strict();
+var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+var BROWSER_BINDING_RE = /^[0-9a-f]{64}$/;
+var CODE_PARAM = "publicCheckoutCode";
+var publicCheckoutRequestSchema = import_zod9.z.object({
+  appSlug: import_zod9.z.string(),
+  planSlug: import_zod9.z.string().refine((s) => s.trim().length > 0, { message: "planSlug must not be blank" }),
+  billingCycle: import_zod9.z.enum(["MONTHLY", "ANNUAL"]),
+  customer: import_zod9.z.object({
+    email: import_zod9.z.string().refine((s) => s.trim().length > 0 && EMAIL_RE.test(s), { message: "customer.email must be a valid email" }),
+    name: import_zod9.z.string().optional().catch(void 0)
+  }),
+  idempotencyKey: import_zod9.z.string().min(8).max(128),
+  browserBinding: import_zod9.z.string().regex(BROWSER_BINDING_RE).optional(),
+  metadata: import_zod9.z.record(import_zod9.z.string(), import_zod9.z.unknown()).optional(),
+  homeownerTier: import_zod9.z.unknown().optional(),
+  addOns: import_zod9.z.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional()
+}).superRefine((body, ctx) => {
+  const seen = /* @__PURE__ */ new Set();
+  (body.addOns ?? []).forEach((line, i) => {
+    if (seen.has(line.catalogKey)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["addOns", i, "catalogKey"],
+        message: `${line.catalogKey} is listed twice`,
+        params: { [CODE_PARAM]: "addon_duplicate" }
+      });
+    }
+    seen.add(line.catalogKey);
+    if (line.catalogKey === "check-your-rate" && line.quantity !== PUBLIC_CHECKOUT_CYR_QUANTITY) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["addOns", i, "quantity"],
+        message: `check-your-rate is bought one page at a time at signup (quantity ${PUBLIC_CHECKOUT_CYR_QUANTITY})`,
+        params: { [CODE_PARAM]: "addon_quantity_out_of_range" }
+      });
+    }
+  });
+});
+function publicCheckoutAddOnIssueCode(issue) {
+  if (issue.path[0] !== "addOns") return null;
+  const named = issue.params?.[CODE_PARAM];
+  if (typeof named === "string" && PUBLIC_CHECKOUT_ADDON_ERROR_CODES.includes(named)) {
+    return named;
+  }
+  if (issue.path.length === 1 && issue.code === "too_big") return "addon_duplicate";
+  if (issue.path.length === 3 && issue.path[2] === "quantity") return "addon_quantity_out_of_range";
+  return "addon_not_offered";
+}
+var publicCheckoutPricingAddOnSchema = import_zod9.z.object({
+  catalogKey: import_zod9.z.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
+  name: import_zod9.z.string(),
+  monthlyPriceCents: import_zod9.z.number().int().nonnegative().nullable(),
+  yearlyPriceCents: import_zod9.z.number().int().nonnegative().nullable(),
+  maxQuantity: import_zod9.z.number().int().nonnegative().nullable()
+});
+
 // src/index.ts
 function createRelloClient(config) {
   return new RelloClient(config);
@@ -3484,6 +3574,11 @@ function createServiceClient(config) {
   PLAN_TRIAL_START_ERROR_CODES,
   PREVIEW_STALE_REASONS,
   PROPERTY_AUTOFILL_FIELD_KEYS,
+  PUBLIC_CHECKOUT_ADDON_ERROR_CODES,
+  PUBLIC_CHECKOUT_ADDON_ERROR_STATUS,
+  PUBLIC_CHECKOUT_ADDON_KEYS,
+  PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY,
+  PUBLIC_CHECKOUT_CYR_QUANTITY,
   PlanSwitchApiError,
   ROSTER_ERROR_CODES,
   RelloAuthError,
@@ -3587,6 +3682,10 @@ function createServiceClient(config) {
   planTrialStateSchema,
   previewStaleErrorSchema,
   provisionedAgentSchema,
+  publicCheckoutAddOnIssueCode,
+  publicCheckoutAddOnSchema,
+  publicCheckoutPricingAddOnSchema,
+  publicCheckoutRequestSchema,
   quoteVersion,
   registrationConflict,
   resetImplicitApiKeyUses,
