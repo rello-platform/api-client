@@ -29,7 +29,7 @@
     "test": "tsup && node --test tests/*.test.mjs",
     "prepublishOnly": "npm run compile",
     "openapi:generate": "npx openapi-typescript ../Rello/public/openapi.json -o src/generated/api-types.ts",
-    "openapi:generate-remote": "npx openapi-typescript https://hellorello.app/api/openapi -o src/generated/api-types.ts",
+    "openapi:generate-remote": "npx openapi-typescript https://hellorallyroo.com/api/openapi -o src/generated/api-types.ts",
     "hooks": "git config core.hooksPath .husky || true"
   },
   "publishConfig": {
