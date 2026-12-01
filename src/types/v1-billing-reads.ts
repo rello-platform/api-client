@@ -186,10 +186,27 @@ export type AddOnsReadError = z.infer<typeof addOnsReadErrorSchema>;
 export const ADD_ON_START_IDEMPOTENCY_HEADER = "X-Idempotency-Key";
 
 /**
+ * v2.52.0 (CYR card at trial start, Platform KA 2605): where Stripe returns the buyer after the card page. Both are
+ * the calling app's own URLs, built from its configured origin; Rello accepts only https on that app's host and
+ * passes them to Stripe verbatim (`successUrl` may carry Stripe's `{CHECKOUT_SESSION_ID}` placeholder). Strict.
+ */
+export const addOnStartCardReturnSchema = z
+  .object({
+    successUrl: z.string().url().max(2048),
+    cancelUrl: z.string().url().max(2048),
+  })
+  .strict();
+export type AddOnStartCardReturn = z.infer<typeof addOnStartCardReturnSchema>;
+
+/**
  * The body, strict: an unknown field (a coupon, a tenant) is a 400.
  * `quantity` defaults to 1 on Rello. `trial` (Check Your Rate only) asks for the
- * one 14-day no-card trial. `quantityRev` (Check Your Rate) is PFP's monotonic
+ * one 14-day trial. `quantityRev` (Check Your Rate) is PFP's monotonic
  * revision of the page count: an integer, or a decimal string of 1–18 digits.
+ * `cardReturn` (v2.52.0): sent on every Check Your Rate trial start. Rello uses it
+ * only when the account has no card on file (Kelly 2026-12-01: the card is taken
+ * when the trial starts), answering `addOnStartRequiresPaymentMethodSchema`; with
+ * a card it is ignored and the answer is the started one, as before.
  */
 export const addOnStartRequestSchema = z
   .object({
@@ -197,6 +214,7 @@ export const addOnStartRequestSchema = z
     quantity: z.number().int().positive().optional(),
     trial: z.boolean().optional(),
     quantityRev: z.union([z.number().int().nonnegative(), z.string().regex(/^\d{1,18}$/)]).optional(),
+    cardReturn: addOnStartCardReturnSchema.optional(),
   })
   .strict();
 export type AddOnStartRequest = z.infer<typeof addOnStartRequestSchema>;
@@ -215,6 +233,35 @@ export const addOnStartResponseSchema = z.object({
   }),
 });
 export type AddOnStartResponse = z.infer<typeof addOnStartResponseSchema>;
+
+/** v2.52.0: `data.status` of the answer to a Check Your Rate trial start on an account with no card on file. */
+export const ADD_ON_START_REQUIRES_PAYMENT_METHOD = "REQUIRES_PAYMENT_METHOD" as const;
+
+/**
+ * 200 (v2.52.0): a Check Your Rate trial start on an account with no card on file. Nothing was started: send the
+ * buyer's browser to `checkoutUrl`, a Stripe-hosted page (setup mode) that saves a card to the company's customer.
+ * Rello starts the trial once Stripe reports the card saved, and `billing.addon_changed` (TRIALING) follows as for
+ * any start. `expiresAt` is when the page stops working; after it, or after a cancel, a new press with a new
+ * X-Idempotency-Key gets a new page. A retry with the same key gets the same page.
+ */
+export const addOnStartRequiresPaymentMethodSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    status: z.literal(ADD_ON_START_REQUIRES_PAYMENT_METHOD),
+    checkoutUrl: z.string().url(),
+    checkoutSessionId: z.string().min(1),
+    expiresAt: z.string().datetime({ offset: true }),
+  }),
+});
+export type AddOnStartRequiresPaymentMethod = z.infer<typeof addOnStartRequiresPaymentMethodSchema>;
+
+/**
+ * Every 200 the start answers (v2.52.0). The requires-payment arm is tried first; the started arm
+ * (`addOnStartResponseSchema`, unchanged) requires `tenantAddOnId`, which the requires-payment body never carries,
+ * so no body matches both. Branch on `data.status === ADD_ON_START_REQUIRES_PAYMENT_METHOD`.
+ */
+export const addOnStartResultSchema = z.union([addOnStartRequiresPaymentMethodSchema, addOnStartResponseSchema]);
+export type AddOnStartResult = z.infer<typeof addOnStartResultSchema>;
 
 /**
  * A refusal from the route itself: `{ success: false, error, code? }` plus the
@@ -237,6 +284,11 @@ export type AddOnStartError = z.infer<typeof addOnStartErrorSchema>;
  * `.loose()`. The older spelling `addon_pricing_not_configured` is not listed: nothing in
  * Rello main sends it (AUDIT 111 GD-2250); `code` stays an open string, so a body that
  * carries it still parses.
+ * v2.52.0 (CYR card at trial start): `card_return_url_refused` (400, with `field`: a `cardReturn` URL that is not
+ * https on the calling app's host). Two existing codes gain a `reason`, kept by `.loose()` (no reason enum):
+ * `payment_method_required` (402) with `reason: "card_return_missing"` (a no-card trial start sent no `cardReturn`),
+ * and `addon_state_unknown` (409) with `reason: "card_state_unknown"` (whether a card is on file could not be read;
+ * nothing was started: retry, never read it as "no card").
  */
 export const ADD_ON_START_ERROR_CODES = [
   "not_a_check_your_rate_addon",
@@ -249,5 +301,6 @@ export const ADD_ON_START_ERROR_CODES = [
   "trial_already_used",
   "addon_price_not_configured",
   "stripe_failed",
+  "card_return_url_refused",
 ] as const;
 export type AddOnStartErrorCode = (typeof ADD_ON_START_ERROR_CODES)[number];

@@ -31,6 +31,7 @@ __export(index_exports, {
   ADD_ON_CHARGE_ONCE_MANUAL_REASONS: () => ADD_ON_CHARGE_ONCE_MANUAL_REASONS,
   ADD_ON_START_ERROR_CODES: () => ADD_ON_START_ERROR_CODES,
   ADD_ON_START_IDEMPOTENCY_HEADER: () => ADD_ON_START_IDEMPOTENCY_HEADER,
+  ADD_ON_START_REQUIRES_PAYMENT_METHOD: () => ADD_ON_START_REQUIRES_PAYMENT_METHOD,
   AdminResource: () => AdminResource,
   AuthResource: () => AuthResource,
   EMBED_SESSION_EXPIRED_MESSAGE: () => EMBED_SESSION_EXPIRED_MESSAGE,
@@ -87,9 +88,12 @@ __export(index_exports, {
   addOnQuantityOtherErrorSchema: () => addOnQuantityOtherErrorSchema,
   addOnQuantityRequestSchema: () => addOnQuantityRequestSchema,
   addOnQuantityResponseSchema: () => addOnQuantityResponseSchema,
+  addOnStartCardReturnSchema: () => addOnStartCardReturnSchema,
   addOnStartErrorSchema: () => addOnStartErrorSchema,
   addOnStartRequestSchema: () => addOnStartRequestSchema,
+  addOnStartRequiresPaymentMethodSchema: () => addOnStartRequiresPaymentMethodSchema,
   addOnStartResponseSchema: () => addOnStartResponseSchema,
+  addOnStartResultSchema: () => addOnStartResultSchema,
   addOnUnitPriceSchema: () => addOnUnitPriceSchema,
   addOnsReadErrorSchema: () => addOnsReadErrorSchema,
   agentProvisionPayloadSchema: () => agentProvisionPayloadSchema,
@@ -3337,11 +3341,16 @@ var v1AddOnsReadResponseSchema = import_zod7.z.object({ addOns: import_zod7.z.ar
 var ADD_ONS_READ_ERROR_CODES = ["add_ons_unavailable"];
 var addOnsReadErrorSchema = import_zod7.z.object({ error: import_zod7.z.enum(ADD_ONS_READ_ERROR_CODES) });
 var ADD_ON_START_IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+var addOnStartCardReturnSchema = import_zod7.z.object({
+  successUrl: import_zod7.z.string().url().max(2048),
+  cancelUrl: import_zod7.z.string().url().max(2048)
+}).strict();
 var addOnStartRequestSchema = import_zod7.z.object({
   addOnId: import_zod7.z.string().min(1),
   quantity: import_zod7.z.number().int().positive().optional(),
   trial: import_zod7.z.boolean().optional(),
-  quantityRev: import_zod7.z.union([import_zod7.z.number().int().nonnegative(), import_zod7.z.string().regex(/^\d{1,18}$/)]).optional()
+  quantityRev: import_zod7.z.union([import_zod7.z.number().int().nonnegative(), import_zod7.z.string().regex(/^\d{1,18}$/)]).optional(),
+  cardReturn: addOnStartCardReturnSchema.optional()
 }).strict();
 var addOnStartResponseSchema = import_zod7.z.object({
   success: import_zod7.z.literal(true),
@@ -3351,6 +3360,17 @@ var addOnStartResponseSchema = import_zod7.z.object({
     trialEndsAt: import_zod7.z.string().datetime({ offset: true }).nullable().optional()
   })
 });
+var ADD_ON_START_REQUIRES_PAYMENT_METHOD = "REQUIRES_PAYMENT_METHOD";
+var addOnStartRequiresPaymentMethodSchema = import_zod7.z.object({
+  success: import_zod7.z.literal(true),
+  data: import_zod7.z.object({
+    status: import_zod7.z.literal(ADD_ON_START_REQUIRES_PAYMENT_METHOD),
+    checkoutUrl: import_zod7.z.string().url(),
+    checkoutSessionId: import_zod7.z.string().min(1),
+    expiresAt: import_zod7.z.string().datetime({ offset: true })
+  })
+});
+var addOnStartResultSchema = import_zod7.z.union([addOnStartRequiresPaymentMethodSchema, addOnStartResponseSchema]);
 var addOnStartErrorSchema = import_zod7.z.object({
   success: import_zod7.z.literal(false),
   error: import_zod7.z.string().min(1),
@@ -3366,7 +3386,8 @@ var ADD_ON_START_ERROR_CODES = [
   "engine_required",
   "trial_already_used",
   "addon_price_not_configured",
-  "stripe_failed"
+  "stripe_failed",
+  "card_return_url_refused"
 ];
 
 // src/types/plan-class.ts
@@ -3554,6 +3575,7 @@ function createServiceClient(config) {
   ADD_ON_CHARGE_ONCE_MANUAL_REASONS,
   ADD_ON_START_ERROR_CODES,
   ADD_ON_START_IDEMPOTENCY_HEADER,
+  ADD_ON_START_REQUIRES_PAYMENT_METHOD,
   AdminResource,
   AuthResource,
   EMBED_SESSION_EXPIRED_MESSAGE,
@@ -3610,9 +3632,12 @@ function createServiceClient(config) {
   addOnQuantityOtherErrorSchema,
   addOnQuantityRequestSchema,
   addOnQuantityResponseSchema,
+  addOnStartCardReturnSchema,
   addOnStartErrorSchema,
   addOnStartRequestSchema,
+  addOnStartRequiresPaymentMethodSchema,
   addOnStartResponseSchema,
+  addOnStartResultSchema,
   addOnUnitPriceSchema,
   addOnsReadErrorSchema,
   agentProvisionPayloadSchema,

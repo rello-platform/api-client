@@ -6,6 +6,32 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.52.0 — 2026-12-01 (draft; untagged)
+
+### Added — a card at Check Your Rate trial start for an account with no card (Platform KA prompt 2605)
+
+Kelly, 2026-12-01: a Check Your Rate trial started on an account with no card on file takes the card when the trial
+starts. Contract: Platform `CONTRACT-CYR-CARD-AT-TRIAL-START.md` §2.8, accepted by PFP Gateway (K-1966). Additive:
+no existing schema, type or export changes.
+
+- `addOnStartRequestSchema` (still `.strict()`) gains optional `cardReturn`: `addOnStartCardReturnSchema`
+  `{ successUrl, cancelUrl }`, each a URL of at most 2048 characters, strict. Sent on every Check Your Rate trial
+  start; Rello uses it only when there is no card (https on the calling app's own host, passed to Stripe verbatim).
+- `ADD_ON_START_REQUIRES_PAYMENT_METHOD` = `"REQUIRES_PAYMENT_METHOD"`, and
+  `addOnStartRequiresPaymentMethodSchema`: the 200 `{ success: true, data: { status: "REQUIRES_PAYMENT_METHOD",
+  checkoutUrl, checkoutSessionId, expiresAt } }` (`expiresAt` an ISO datetime with offset). Nothing was started; the
+  buyer goes to `checkoutUrl` (a Stripe-hosted setup-mode page), and Rello starts the trial when Stripe reports the card
+  saved (`billing.addon_changed`, TRIALING, as for any start).
+- `addOnStartResultSchema` = `z.union([addOnStartRequiresPaymentMethodSchema, addOnStartResponseSchema])`, the
+  requires-payment arm first. `addOnStartResponseSchema` is unchanged and requires `tenantAddOnId`, so no body matches
+  both arms.
+- `ADD_ON_START_ERROR_CODES` gains `card_return_url_refused` (400, with `field`). New reasons on existing codes ride on
+  `addOnStartErrorSchema`'s `.loose()`, with no reason enum: `payment_method_required` + `reason: "card_return_missing"`
+  (402), and `addon_state_unknown` + `reason: "card_state_unknown"` (409; unknown, never "no card").
+- Types: `AddOnStartCardReturn`, `AddOnStartRequiresPaymentMethod`, `AddOnStartResult`. Exported from the package root
+  (ESM and CJS) beside the existing add-on start exports.
+- Test: `tests/cyr-card-at-trial-start-2605.test.mjs` (both entries).
+
 ## v2.51.0 — 2026-11-30 (draft; untagged)
 
 ### Changed in review (PLATFORM AUDIT 186, GD-4000; Platform KA prompt 2543)
