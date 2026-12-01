@@ -90,8 +90,9 @@ const CODE_PARAM = "publicCheckoutCode";
 /**
  * The request body. The fields before `addOns` are read exactly as Rello read
  * them before this schema: unknown top-level keys are dropped, a `customer.name`
- * that is not a string is ignored, `metadata` keeps any keys (Rello passes only
- * short string values on to Stripe, prefixed `caller_`), and `homeownerTier`
+ * that is not a string is ignored, `metadata` passes through in any shape (Rello
+ * enumerates it and passes only short string values on to Stripe, prefixed
+ * `caller_`: an array or a string enumerates by index), and `homeownerTier`
  * (a Home Insight sale) is checked by Rello against the plan.
  */
 export const publicCheckoutRequestSchema = z
@@ -105,8 +106,10 @@ export const publicCheckoutRequestSchema = z
     }),
     idempotencyKey: z.string().min(8).max(128),
     browserBinding: z.string().regex(BROWSER_BINDING_RE).optional(),
-    // A metadata that is not an object was ignored by the hand parser; it still is (never a refusal).
-    metadata: z.record(z.string(), z.unknown()).optional().catch(undefined),
+    // Passed through whatever its shape (never a refusal), exactly as Rello's hand parser read it: Rello takes
+    // `metadata ?? {}` and enumerates it, so an object's string values go on as caller_<key>, an array or a string
+    // enumerates into caller_<index>, and anything else adds nothing (GD-4000, KA 2543).
+    metadata: z.unknown().optional(),
     homeownerTier: z.unknown().optional(),
     addOns: z.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional(),
   })

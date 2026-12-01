@@ -3488,8 +3488,10 @@ var publicCheckoutRequestSchema = import_zod9.z.object({
   }),
   idempotencyKey: import_zod9.z.string().min(8).max(128),
   browserBinding: import_zod9.z.string().regex(BROWSER_BINDING_RE).optional(),
-  // A metadata that is not an object was ignored by the hand parser; it still is (never a refusal).
-  metadata: import_zod9.z.record(import_zod9.z.string(), import_zod9.z.unknown()).optional().catch(void 0),
+  // Passed through whatever its shape (never a refusal), exactly as Rello's hand parser read it: Rello takes
+  // `metadata ?? {}` and enumerates it, so an object's string values go on as caller_<key>, an array or a string
+  // enumerates into caller_<index>, and anything else adds nothing (GD-4000, KA 2543).
+  metadata: import_zod9.z.unknown().optional(),
   homeownerTier: import_zod9.z.unknown().optional(),
   addOns: import_zod9.z.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional()
 }).superRefine((body, ctx) => {

@@ -8,6 +8,13 @@ AUDIT 99.)
 
 ## v2.51.0 — 2026-11-30 (draft; untagged)
 
+### Changed in review (PLATFORM AUDIT 186, GD-4000; Platform KA prompt 2543)
+
+- `publicCheckoutRequestSchema.metadata` is `z.unknown().optional()`: it passes through in any
+  shape, never refused and never dropped. The first draft dropped a non-object `metadata`, which
+  broke Rello's base behaviour for an array or a string (its route enumerates `metadata ?? {}`, so
+  `["campaign"]` reached Stripe as `caller_0`). The inferred type of `metadata` is now `unknown`.
+
 ### Added — the public checkout request with add-on lines (PFP one checkout, Platform KA prompt 2504)
 
 - `publicCheckoutRequestSchema`: the body of Rello's `POST /api/public/checkout`, which Rello now

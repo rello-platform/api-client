@@ -5083,8 +5083,9 @@ type PublicCheckoutAddOn = z.infer<typeof publicCheckoutAddOnSchema>;
 /**
  * The request body. The fields before `addOns` are read exactly as Rello read
  * them before this schema: unknown top-level keys are dropped, a `customer.name`
- * that is not a string is ignored, `metadata` keeps any keys (Rello passes only
- * short string values on to Stripe, prefixed `caller_`), and `homeownerTier`
+ * that is not a string is ignored, `metadata` passes through in any shape (Rello
+ * enumerates it and passes only short string values on to Stripe, prefixed
+ * `caller_`: an array or a string enumerates by index), and `homeownerTier`
  * (a Home Insight sale) is checked by Rello against the plan.
  */
 declare const publicCheckoutRequestSchema: z.ZodObject<{
@@ -5100,7 +5101,7 @@ declare const publicCheckoutRequestSchema: z.ZodObject<{
     }, z.core.$strip>;
     idempotencyKey: z.ZodString;
     browserBinding: z.ZodOptional<z.ZodString>;
-    metadata: z.ZodCatch<z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>>;
+    metadata: z.ZodOptional<z.ZodUnknown>;
     homeownerTier: z.ZodOptional<z.ZodUnknown>;
     addOns: z.ZodOptional<z.ZodArray<z.ZodObject<{
         catalogKey: z.ZodEnum<{

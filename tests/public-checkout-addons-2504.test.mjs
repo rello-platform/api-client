@@ -62,8 +62,12 @@ test("today's optional fields still parse as today: name, metadata, browserBindi
   assert.equal("somethingElse" in r, false);
   // A name that is not a string is ignored, as Rello's hand parser ignored it.
   assert.equal(publicCheckoutRequestSchema.parse({ ...base, customer: { email: "buyer@example.test", name: 5 } }).customer.name, undefined);
-  // So is a metadata that is not an object.
-  assert.equal(publicCheckoutRequestSchema.parse({ ...base, metadata: "x" }).metadata, undefined);
+  // GD-4000 (KA 2543): metadata passes through whatever its shape, as Rello's base route read it (an array or a
+  // string enumerates into caller_<index> there; only string values are kept).
+  assert.deepEqual(publicCheckoutRequestSchema.parse({ ...base, metadata: ["campaign"] }).metadata, ["campaign"]);
+  assert.equal(publicCheckoutRequestSchema.parse({ ...base, metadata: "ab" }).metadata, "ab");
+  assert.equal(publicCheckoutRequestSchema.parse({ ...base, metadata: 7 }).metadata, 7);
+  assert.equal(publicCheckoutRequestSchema.parse({ ...base, metadata: null }).metadata, null);
 });
 
 test("signatures 1..100 and Check Your Rate exactly 1 parse", () => {
