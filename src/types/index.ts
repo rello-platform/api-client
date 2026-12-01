@@ -339,6 +339,10 @@ export {
   addOnStartResponseSchema,
   addOnStartErrorSchema,
   ADD_ON_START_ERROR_CODES,
+  addOnStartCardReturnSchema,
+  ADD_ON_START_REQUIRES_PAYMENT_METHOD,
+  addOnStartRequiresPaymentMethodSchema,
+  addOnStartResultSchema,
 } from "./v1-billing-reads.js";
 export type {
   V1TenantMatchError,
@@ -356,6 +360,9 @@ export type {
   AddOnStartResponse,
   AddOnStartError,
   AddOnStartErrorCode,
+  AddOnStartCardReturn,
+  AddOnStartRequiresPaymentMethod,
+  AddOnStartResult,
 } from "./v1-billing-reads.js";
 
 // PFP Gateway "Match my design": the one-time add-on charge (KA prompt 1419)

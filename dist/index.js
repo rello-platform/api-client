@@ -3131,11 +3131,16 @@ var v1AddOnsReadResponseSchema = z7.object({ addOns: z7.array(v1AddOnReadSchema)
 var ADD_ONS_READ_ERROR_CODES = ["add_ons_unavailable"];
 var addOnsReadErrorSchema = z7.object({ error: z7.enum(ADD_ONS_READ_ERROR_CODES) });
 var ADD_ON_START_IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+var addOnStartCardReturnSchema = z7.object({
+  successUrl: z7.string().url().max(2048),
+  cancelUrl: z7.string().url().max(2048)
+}).strict();
 var addOnStartRequestSchema = z7.object({
   addOnId: z7.string().min(1),
   quantity: z7.number().int().positive().optional(),
   trial: z7.boolean().optional(),
-  quantityRev: z7.union([z7.number().int().nonnegative(), z7.string().regex(/^\d{1,18}$/)]).optional()
+  quantityRev: z7.union([z7.number().int().nonnegative(), z7.string().regex(/^\d{1,18}$/)]).optional(),
+  cardReturn: addOnStartCardReturnSchema.optional()
 }).strict();
 var addOnStartResponseSchema = z7.object({
   success: z7.literal(true),
@@ -3145,6 +3150,17 @@ var addOnStartResponseSchema = z7.object({
     trialEndsAt: z7.string().datetime({ offset: true }).nullable().optional()
   })
 });
+var ADD_ON_START_REQUIRES_PAYMENT_METHOD = "REQUIRES_PAYMENT_METHOD";
+var addOnStartRequiresPaymentMethodSchema = z7.object({
+  success: z7.literal(true),
+  data: z7.object({
+    status: z7.literal(ADD_ON_START_REQUIRES_PAYMENT_METHOD),
+    checkoutUrl: z7.string().url(),
+    checkoutSessionId: z7.string().min(1),
+    expiresAt: z7.string().datetime({ offset: true })
+  })
+});
+var addOnStartResultSchema = z7.union([addOnStartRequiresPaymentMethodSchema, addOnStartResponseSchema]);
 var addOnStartErrorSchema = z7.object({
   success: z7.literal(false),
   error: z7.string().min(1),
@@ -3160,7 +3176,8 @@ var ADD_ON_START_ERROR_CODES = [
   "engine_required",
   "trial_already_used",
   "addon_price_not_configured",
-  "stripe_failed"
+  "stripe_failed",
+  "card_return_url_refused"
 ];
 
 // src/types/plan-class.ts
@@ -3347,6 +3364,7 @@ export {
   ADD_ON_CHARGE_ONCE_MANUAL_REASONS,
   ADD_ON_START_ERROR_CODES,
   ADD_ON_START_IDEMPOTENCY_HEADER,
+  ADD_ON_START_REQUIRES_PAYMENT_METHOD,
   AdminResource,
   AuthResource,
   EMBED_SESSION_EXPIRED_MESSAGE,
@@ -3403,9 +3421,12 @@ export {
   addOnQuantityOtherErrorSchema,
   addOnQuantityRequestSchema,
   addOnQuantityResponseSchema,
+  addOnStartCardReturnSchema,
   addOnStartErrorSchema,
   addOnStartRequestSchema,
+  addOnStartRequiresPaymentMethodSchema,
   addOnStartResponseSchema,
+  addOnStartResultSchema,
   addOnUnitPriceSchema,
   addOnsReadErrorSchema,
   agentProvisionPayloadSchema,
