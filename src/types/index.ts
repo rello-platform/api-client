@@ -441,3 +441,24 @@ export type {
   TenantAppAccessResponse,
   EmbedTokenErrorCode,
 } from "./embed-token.js";
+
+// v2.51.0 (Platform KA prompt 2504, PFP one checkout): the public checkout request with add-on lines
+export {
+  PUBLIC_CHECKOUT_ADDON_KEYS,
+  PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY,
+  PUBLIC_CHECKOUT_CYR_QUANTITY,
+  PUBLIC_CHECKOUT_ADDON_ERROR_CODES,
+  PUBLIC_CHECKOUT_ADDON_ERROR_STATUS,
+  publicCheckoutAddOnSchema,
+  publicCheckoutRequestSchema,
+  publicCheckoutAddOnIssueCode,
+  publicCheckoutPricingAddOnSchema,
+} from "./public-checkout.js";
+export type {
+  PublicCheckoutAddOnKey,
+  PublicCheckoutAddOnErrorCode,
+  PublicCheckoutErrorBody,
+  PublicCheckoutAddOn,
+  PublicCheckoutRequest,
+  PublicCheckoutPricingAddOn,
+} from "./public-checkout.js";

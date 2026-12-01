@@ -6,6 +6,34 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.51.0 — 2026-11-30 (draft; untagged)
+
+### Changed in review (PLATFORM AUDIT 186, GD-4000; Platform KA prompt 2543)
+
+- `publicCheckoutRequestSchema.metadata` is `z.unknown().optional()`: it passes through in any
+  shape, never refused and never dropped. The first draft dropped a non-object `metadata`, which
+  broke Rello's base behaviour for an array or a string (its route enumerates `metadata ?? {}`, so
+  `["campaign"]` reached Stripe as `caller_0`). The inferred type of `metadata` is now `unknown`.
+
+### Added — the public checkout request with add-on lines (PFP one checkout, Platform KA prompt 2504)
+
+- `publicCheckoutRequestSchema`: the body of Rello's `POST /api/public/checkout`, which Rello now
+  validates with this schema instead of a hand parser. The fields it had before read exactly as
+  before (unknown top-level keys dropped, a non-string `customer.name` ignored, `metadata` any keys,
+  `homeownerTier` checked by Rello). New: optional `addOns`, a list of `{ catalogKey, quantity }`
+  (`publicCheckoutAddOnSchema`, strict, so a line can never carry a price). Absent or `[]` is
+  today's request.
+- `PUBLIC_CHECKOUT_ADDON_KEYS` = `check-your-rate` (quantity exactly 1, started by Rello after the
+  payment on its own subscription) and `pfp-extra-signature` (1..`PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY`
+  = 100, a second line on the plan subscription; Rello also refuses above the add-on's
+  `metadata.maxQuantity` when set).
+- `PUBLIC_CHECKOUT_ADDON_ERROR_CODES` and `PUBLIC_CHECKOUT_ADDON_ERROR_STATUS`: `addon_not_offered`,
+  `addon_included_in_plan`, `addon_quantity_out_of_range`, `addon_duplicate` (400),
+  `addon_price_not_configured`, `idempotency_key_reused` (409). `publicCheckoutAddOnIssueCode(issue)`
+  names the code of a schema issue inside `addOns` (null for other fields).
+- `publicCheckoutPricingAddOnSchema`: one add-on on one plan of `GET /api/public/pricing`
+  (catalogKey, name, monthly/yearly cents or null, maxQuantity or null).
+
 ## v2.50.0 — 2026-11-28 (draft; untagged)
 
 ### Added — the licensed-agent batch match contract (Home Insight HI-22, Platform KA prompt 2408)
