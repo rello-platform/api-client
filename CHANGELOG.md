@@ -6,6 +6,25 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.53.0 — 2026-12-02 (draft; untagged)
+
+### Added — Refi Radar bought at checkout with the plan (Platform KA prompt 2663, N-8)
+
+Kelly, 2026-12-01: Refi Radar is bought at checkout with the plan ("when someone toggles on refi radar, it needs to
+change the total at the top like it does for add check your rate" / "not added from the dashboard"). Map: PFP Gateway
+`MAP-N8-REFI-RADAR-AT-CHECKOUT-261202.md` §3 row 1. Additive for a body that does not carry Refi Radar.
+
+- `PUBLIC_CHECKOUT_ADDON_KEYS` gains `"refi-radar"` (appended: `["check-your-rate", "pfp-extra-signature",
+  "refi-radar"]`). The request's `addOns.max(keys.length)` and the pricing listing's `catalogKey` enum follow it.
+- `PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY` = 1, exported from the package root (ESM and CJS) for spokes to import.
+  `publicCheckoutRequestSchema` refuses a `refi-radar` line whose quantity is not exactly 1 as
+  `addon_quantity_out_of_range`, like Check Your Rate's rule.
+- `PUBLIC_CHECKOUT_ADDON_ERROR_CODES` gains `addon_already_active` (409, `PUBLIC_CHECKOUT_ADDON_ERROR_STATUS`): Rello
+  answers it when the buyer's existing account already has the add-on (Refi Radar: a comp or a live item). The schema
+  never decides it.
+- Test: `tests/public-checkout-refi-radar-2663.test.mjs` (both entries); `public-checkout-addons-2504.test.mjs`'s key
+  and code lists follow.
+
 ## v2.52.0 — 2026-12-01 (draft; untagged)
 
 ### Added — a card at Check Your Rate trial start for an account with no card (Platform KA prompt 2605)

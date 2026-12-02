@@ -16,6 +16,10 @@
  *   - `check-your-rate` is never a Checkout line: it lives on its own
  *     subscription. Rello starts it after the payment, exactly as the in-app
  *     start does. Quantity exactly 1 (one page at signup).
+ *   - `refi-radar` (v2.53.0, Platform KA prompt 2663, N-8) is a second line on
+ *     the checkout's plan subscription, as the in-app start puts it there.
+ *     Quantity exactly {@link PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY} (a feature
+ *     toggle). Listed and sold only on a plan whose grants lack it.
  *
  * The request never carries a price: Rello prices every line from its own
  * catalog by the plan's price family and the request's billing cycle.
@@ -30,7 +34,7 @@
  */
 import { z } from "zod";
 
-export const PUBLIC_CHECKOUT_ADDON_KEYS = ["check-your-rate", "pfp-extra-signature"] as const;
+export const PUBLIC_CHECKOUT_ADDON_KEYS = ["check-your-rate", "pfp-extra-signature", "refi-radar"] as const;
 export type PublicCheckoutAddOnKey = (typeof PUBLIC_CHECKOUT_ADDON_KEYS)[number];
 
 /** The most of one add-on a checkout line can carry, whatever the catalog says. */
@@ -39,14 +43,19 @@ export const PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY = 100;
 /** Check Your Rate at signup: one page. */
 export const PUBLIC_CHECKOUT_CYR_QUANTITY = 1;
 
+/** Refi Radar at checkout (v2.53.0): a feature toggle, one per account. */
+export const PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY = 1;
+
 /**
  * Refusals of the add-on lines. None charges anything.
  *   addon_not_offered            400  a key outside PUBLIC_CHECKOUT_ADDON_KEYS, or not an active recurring add-on of the plan's app
- *   addon_included_in_plan       400  Check Your Rate on a plan whose grants include it
- *   addon_quantity_out_of_range  400  < 1, > 100, > the add-on's metadata.maxQuantity, or Check Your Rate ≠ 1
+ *   addon_included_in_plan       400  Check Your Rate or Refi Radar on a plan whose grants include it
+ *   addon_quantity_out_of_range  400  < 1, > 100, > the add-on's metadata.maxQuantity, or Check Your Rate / Refi Radar ≠ 1
  *   addon_price_not_configured   409  no price for the plan's price family at the request's billing cycle
  *   addon_duplicate              400  the same catalogKey twice
  *   idempotency_key_reused       409  the same idempotencyKey with a different body
+ *   addon_already_active         409  (v2.53.0) the buyer's existing account already has this add-on (Refi Radar:
+ *                                     a comp, or a live item); decided by Rello only, never by this schema
  */
 export const PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
   "addon_not_offered",
@@ -55,6 +64,7 @@ export const PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
   "addon_price_not_configured",
   "addon_duplicate",
   "idempotency_key_reused",
+  "addon_already_active",
 ] as const;
 export type PublicCheckoutAddOnErrorCode = (typeof PUBLIC_CHECKOUT_ADDON_ERROR_CODES)[number];
 
@@ -66,6 +76,7 @@ export const PUBLIC_CHECKOUT_ADDON_ERROR_STATUS: Record<PublicCheckoutAddOnError
   addon_price_not_configured: 409,
   addon_duplicate: 400,
   idempotency_key_reused: 409,
+  addon_already_active: 409,
 };
 
 export interface PublicCheckoutErrorBody {
@@ -133,6 +144,14 @@ export const publicCheckoutRequestSchema = z
           params: { [CODE_PARAM]: "addon_quantity_out_of_range" },
         });
       }
+      if (line.catalogKey === "refi-radar" && line.quantity !== PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["addOns", i, "quantity"],
+          message: `refi-radar is one per account (quantity ${PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY})`,
+          params: { [CODE_PARAM]: "addon_quantity_out_of_range" },
+        });
+      }
     });
   });
 export type PublicCheckoutRequest = z.infer<typeof publicCheckoutRequestSchema>;
@@ -166,7 +185,7 @@ export function publicCheckoutAddOnIssueCode(issue: {
  * null when no price is configured for that interval (unknown, never $0).
  * `maxQuantity` is the add-on's own `metadata.maxQuantity`, null when unset
  * (the checkout then allows up to {@link PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY}).
- * Check Your Rate is listed only on a plan that does not include it.
+ * Check Your Rate and Refi Radar are each listed only on a plan that does not include them.
  */
 export const publicCheckoutPricingAddOnSchema = z.object({
   catalogKey: z.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
