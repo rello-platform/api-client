@@ -3263,16 +3263,18 @@ var EMBED_SESSION_EXPIRED_MESSAGE = "pfp-embed:session-expired";
 
 // src/types/public-checkout.ts
 import { z as z9 } from "zod";
-var PUBLIC_CHECKOUT_ADDON_KEYS = ["check-your-rate", "pfp-extra-signature"];
+var PUBLIC_CHECKOUT_ADDON_KEYS = ["check-your-rate", "pfp-extra-signature", "refi-radar"];
 var PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY = 100;
 var PUBLIC_CHECKOUT_CYR_QUANTITY = 1;
+var PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY = 1;
 var PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
   "addon_not_offered",
   "addon_included_in_plan",
   "addon_quantity_out_of_range",
   "addon_price_not_configured",
   "addon_duplicate",
-  "idempotency_key_reused"
+  "idempotency_key_reused",
+  "addon_already_active"
 ];
 var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
   addon_not_offered: 400,
@@ -3280,7 +3282,8 @@ var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
   addon_quantity_out_of_range: 400,
   addon_price_not_configured: 409,
   addon_duplicate: 400,
-  idempotency_key_reused: 409
+  idempotency_key_reused: 409,
+  addon_already_active: 409
 };
 var publicCheckoutAddOnSchema = z9.object({
   catalogKey: z9.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
@@ -3322,6 +3325,14 @@ var publicCheckoutRequestSchema = z9.object({
         code: "custom",
         path: ["addOns", i, "quantity"],
         message: `check-your-rate is bought one page at a time at signup (quantity ${PUBLIC_CHECKOUT_CYR_QUANTITY})`,
+        params: { [CODE_PARAM]: "addon_quantity_out_of_range" }
+      });
+    }
+    if (line.catalogKey === "refi-radar" && line.quantity !== PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["addOns", i, "quantity"],
+        message: `refi-radar is one per account (quantity ${PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY})`,
         params: { [CODE_PARAM]: "addon_quantity_out_of_range" }
       });
     }
@@ -3393,6 +3404,7 @@ export {
   PUBLIC_CHECKOUT_ADDON_KEYS,
   PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY,
   PUBLIC_CHECKOUT_CYR_QUANTITY,
+  PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY,
   PlanSwitchApiError,
   ROSTER_ERROR_CODES,
   RelloAuthError,
