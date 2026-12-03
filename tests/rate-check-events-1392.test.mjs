@@ -229,7 +229,7 @@ for (const [entry, api] of [["ESM", esm], ["CJS", cjs]]) {
     }
   });
 
-  test(`${entry}: §7 — a negative amount or count is still refused; an empty id, quoteUrl or currency too`, () => {
+  test(`${entry}: §7 — a negative amount or count is still refused, and an empty id; an empty quoteUrl or currency parses`, () => {
     for (const [k, v] of [["code", -1], ["rate", -0.1], ["apr", -1]]) {
       assert.equal(api.rateCheckSnapshot.safeParse({ ...SNAPSHOT, [k]: v }).success, false, `snapshot.${k} = ${v}`);
     }
@@ -243,8 +243,9 @@ for (const [entry, api] of [["ESM", esm], ["CJS", cjs]]) {
       assert.equal(api.rateCheckUsageCharge.safeParse({ ...USAGE.charge, [k]: -1 }).success, false, `charge.${k} = -1`);
     }
     assert.equal(api.rateCheckSnapshot.safeParse({ ...SNAPSHOT, sessionId: "" }).success, false, "empty id");
-    assert.equal(api.rateCheckSnapshot.safeParse({ ...SNAPSHOT, quoteUrl: "" }).success, false, "empty quoteUrl");
-    assert.equal(api.rateCheckUsageSnapshot.safeParse({ ...USAGE, currency: "" }).success, false, "empty currency");
+    // N8-272 (R-1111): §7 names "non-empty" for ids only; an empty quoteUrl or currency parses (the sender sends null, never "", for no link).
+    assert.equal(api.rateCheckSnapshot.safeParse({ ...SNAPSHOT, quoteUrl: "" }).success, true, "empty quoteUrl parses");
+    assert.equal(api.rateCheckUsageSnapshot.safeParse({ ...USAGE, currency: "" }).success, true, "empty currency parses");
   });
 
   test(`${entry}: N8-271 — an envelope whose tenantId differs from data.tenantId is refused, naming both`, () => {

@@ -35,6 +35,8 @@ Checks" tab, S-35) and each officer gets 100 free a month, then a per-rate-check
   string (no URL parse, no 2048 cap); `rate`/`apr` are ≥ 0 with no upper limit; `currency` is a non-empty string. Kept:
   E.164 phones, nothing negative, rev ≥ 1, month `YYYY-MM`, thread ≤ 30, uuid, ISO times, strict objects.
 - Both envelopes refuse an event whose `tenantId` differs from `data.tenantId` (the issue names both).
+- (AUDIT 34 N8-272, R-1111) `quoteUrl` is a string or null and `currency` a string, an empty one included: §7 names
+  "non-empty" for ids only. The sender sends `quoteUrl: null`, never `""`, when no link went back.
 
 ## v2.53.0 — 2026-12-02 (draft; untagged)
 

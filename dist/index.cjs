@@ -3354,7 +3354,7 @@ var rateCheckSnapshot = import_zod7.z.strictObject({
   scenario: rateCheckScenario.nullable(),
   /** null = not priced yet. */
   pricingOutcome: rateCheckPricingOutcome.nullable(),
-  quoteUrl: import_zod7.z.string().min(1).nullable(),
+  quoteUrl: import_zod7.z.string().nullable(),
   /** Percent. Null until Home Scout returns it (M-2). */
   rate: import_zod7.z.number().min(0).nullable(),
   /** Percent. Null until Home Scout returns it (M-2). */
@@ -3406,8 +3406,8 @@ var rateCheckUsageSnapshot = import_zod7.z.strictObject({
   extraCount: rateCheckEvtCount,
   /** The live Platform Admin fee row `rate-check-text-overage`; null when it is missing or inactive. */
   overagePriceCents: rateCheckEvtCount.nullable(),
-  /** "usd" (the sender's duty, §7; not checked here). */
-  currency: import_zod7.z.string().min(1),
+  /** "usd" (the sender's duty, §7; not checked here, an empty string included). */
+  currency: import_zod7.z.string(),
   /** null until the month closes with extras. */
   charge: rateCheckUsageCharge.nullable(),
   rev: rateCheckEvtRev,

@@ -4476,7 +4476,7 @@ type SmsRegistrationChangedEvent = z.infer<typeof smsRegistrationChangedEvent>;
  *
  * Every key in `data` is always present; `null` is sent where the contract allows it, never an
  * absent key. Unknown keys are refused at every level (strict). Beyond the tables, the schemas check
- * only what the contract's §7 names (R-1109): E.164 phones, non-empty ids, nothing negative, rev ≥ 1,
+ * only what the contract's §7 names (R-1109, R-1111): E.164 phones, non-empty ids, nothing negative, rev ≥ 1,
  * month YYYY-MM, thread ≤ 30, uuid, ISO times, and the envelope's tenant equal to data's. No upper
  * limits: a receiver that refuses a real event loses that rate check.
  *
@@ -4843,7 +4843,7 @@ declare const rateCheckUsageSnapshot: z.ZodObject<{
     extraCount: z.ZodNumber;
     /** The live Platform Admin fee row `rate-check-text-overage`; null when it is missing or inactive. */
     overagePriceCents: z.ZodNullable<z.ZodNumber>;
-    /** "usd" (the sender's duty, §7; not checked here). */
+    /** "usd" (the sender's duty, §7; not checked here, an empty string included). */
     currency: z.ZodString;
     /** null until the month closes with extras. */
     charge: z.ZodNullable<z.ZodObject<{
@@ -4882,7 +4882,7 @@ declare const rateCheckUsageChangedEvent: z.ZodObject<{
         extraCount: z.ZodNumber;
         /** The live Platform Admin fee row `rate-check-text-overage`; null when it is missing or inactive. */
         overagePriceCents: z.ZodNullable<z.ZodNumber>;
-        /** "usd" (the sender's duty, §7; not checked here). */
+        /** "usd" (the sender's duty, §7; not checked here, an empty string included). */
         currency: z.ZodString;
         /** null until the month closes with extras. */
         charge: z.ZodNullable<z.ZodObject<{
