@@ -3068,7 +3068,7 @@ var smsRegistrationChangedEvent = z6.strictObject({
 
 // src/types/rate-check-events.ts
 import { z as z7 } from "zod";
-var rateCheckEvtId = z7.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
+var rateCheckEvtId = z7.string().min(1);
 var rateCheckEvtTime = z7.iso.datetime({ offset: true });
 var rateCheckEvtPhone = z7.string().regex(/^\+[1-9]\d{7,14}$/);
 var rateCheckMonth = z7.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
@@ -3092,8 +3092,8 @@ var rateCheckScenario = z7.strictObject({
   occupancy: rateCheckOccupancy.nullable(),
   property: rateCheckProperty.nullable(),
   termYears: z7.number().int().min(0).nullable(),
-  assumed: z7.array(z7.string().min(1).max(40)),
-  derived: z7.array(z7.string().min(1).max(40))
+  assumed: z7.array(z7.string()),
+  derived: z7.array(z7.string())
 });
 var rateCheckThreadKind = z7.enum(["agent_text", "agent_reply", "mlo_alert", "mlo_relay", "mlo_note"]);
 var rateCheckThreadItem = z7.strictObject({
@@ -3110,7 +3110,7 @@ var rateCheckSnapshot = z7.strictObject({
   /** Rello ProfessionalWorkItem.id; the id the M-2 action routes take. */
   workItemId: rateCheckEvtId,
   /** Shows as `R<code>`; null only on a task from before codes existed. */
-  code: z7.number().int().min(1).nullable(),
+  code: z7.number().int().min(0).nullable(),
   /** The officer's Rello User id (the task's owner). */
   relloUserId: rateCheckEvtId,
   /** The officer's Rello Agent id; null only when Rello can't resolve one. */
@@ -3118,7 +3118,7 @@ var rateCheckSnapshot = z7.strictObject({
   receivingNumber: rateCheckEvtPhone,
   agentNumber: rateCheckEvtPhone,
   /** Exactly one Rello RealtorProspect in this tenant matches the number; else null (PFP shows the phone). */
-  agentName: z7.string().min(1).max(200).nullable(),
+  agentName: z7.string().nullable(),
   taskState: rateCheckTaskState,
   sessionState: rateCheckSessionState,
   reason: rateCheckReason,
@@ -3126,11 +3126,11 @@ var rateCheckSnapshot = z7.strictObject({
   scenario: rateCheckScenario.nullable(),
   /** null = not priced yet. */
   pricingOutcome: rateCheckPricingOutcome.nullable(),
-  quoteUrl: z7.url().max(2048).nullable(),
+  quoteUrl: z7.string().min(1).nullable(),
   /** Percent. Null until Home Scout returns it (M-2). */
-  rate: z7.number().min(0).max(100).nullable(),
+  rate: z7.number().min(0).nullable(),
   /** Percent. Null until Home Scout returns it (M-2). */
-  apr: z7.number().min(0).max(100).nullable(),
+  apr: z7.number().min(0).nullable(),
   thread: z7.array(rateCheckThreadItem).max(RATE_CHECK_THREAD_MAX),
   handedOffAt: rateCheckEvtTime,
   answeredAt: rateCheckEvtTime.nullable(),
@@ -3142,19 +3142,28 @@ var rateCheckSnapshot = z7.strictObject({
   /** Display only; order by `rev`. */
   occurredAt: rateCheckEvtTime
 });
+function rateCheckEvtSameTenant(event, ctx) {
+  if (event.tenantId !== event.data.tenantId) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["data", "tenantId"],
+      message: "envelope tenantId and data.tenantId differ: the event names two tenants"
+    });
+  }
+}
 var rateCheckChangedEvent = z7.strictObject({
   id: z7.uuid(),
   type: z7.literal("rate_check.changed"),
   tenantId: rateCheckEvtId,
   occurredAt: rateCheckEvtTime,
   data: rateCheckSnapshot
-});
+}).superRefine(rateCheckEvtSameTenant);
 var rateCheckChargeStatus = z7.enum(["scheduled", "pending", "paid", "payment_needed", "manual", "unknown"]);
 var rateCheckUsageCharge = z7.strictObject({
   status: rateCheckChargeStatus,
   extraCount: rateCheckEvtCount,
   amountCents: rateCheckEvtCount,
-  message: z7.string().max(500).nullable(),
+  message: z7.string().nullable(),
   chargedAt: rateCheckEvtTime.nullable()
 });
 var rateCheckUsageSnapshot = z7.strictObject({
@@ -3169,8 +3178,8 @@ var rateCheckUsageSnapshot = z7.strictObject({
   extraCount: rateCheckEvtCount,
   /** The live Platform Admin fee row `rate-check-text-overage`; null when it is missing or inactive. */
   overagePriceCents: rateCheckEvtCount.nullable(),
-  /** Lowercase ISO 4217, "usd". */
-  currency: z7.string().regex(/^[a-z]{3}$/),
+  /** "usd" (the sender's duty, §7; not checked here). */
+  currency: z7.string().min(1),
   /** null until the month closes with extras. */
   charge: rateCheckUsageCharge.nullable(),
   rev: rateCheckEvtRev,
@@ -3183,7 +3192,7 @@ var rateCheckUsageChangedEvent = z7.strictObject({
   tenantId: rateCheckEvtId,
   occurredAt: rateCheckEvtTime,
   data: rateCheckUsageSnapshot
-});
+}).superRefine(rateCheckEvtSameTenant);
 
 // src/types/v1-billing-reads.ts
 import { z as z8 } from "zod";

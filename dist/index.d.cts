@@ -4475,7 +4475,10 @@ type SmsRegistrationChangedEvent = z.infer<typeof smsRegistrationChangedEvent>;
  *   rate_check.usage_changed  lane (tenantId, relloUserId): the officer's count for one month
  *
  * Every key in `data` is always present; `null` is sent where the contract allows it, never an
- * absent key. Unknown keys are refused at every level (strict).
+ * absent key. Unknown keys are refused at every level (strict). Beyond the tables, the schemas check
+ * only what the contract's §7 names (R-1109): E.164 phones, non-empty ids, nothing negative, rev ≥ 1,
+ * month YYYY-MM, thread ≤ 30, uuid, ISO times, and the envelope's tenant equal to data's. No upper
+ * limits: a receiver that refuses a real event loses that rate check.
  *
  * Module-level helpers carry a `rateCheckEvt` prefix so tsup renames nothing else in the bundle.
  */
@@ -4661,7 +4664,7 @@ declare const rateCheckSnapshot: z.ZodObject<{
         no_lender: "no_lender";
         not_licensed: "not_licensed";
     }>>;
-    quoteUrl: z.ZodNullable<z.ZodURL>;
+    quoteUrl: z.ZodNullable<z.ZodString>;
     /** Percent. Null until Home Scout returns it (M-2). */
     rate: z.ZodNullable<z.ZodNumber>;
     /** Percent. Null until Home Scout returns it (M-2). */
@@ -4766,7 +4769,7 @@ declare const rateCheckChangedEvent: z.ZodObject<{
             no_lender: "no_lender";
             not_licensed: "not_licensed";
         }>>;
-        quoteUrl: z.ZodNullable<z.ZodURL>;
+        quoteUrl: z.ZodNullable<z.ZodString>;
         /** Percent. Null until Home Scout returns it (M-2). */
         rate: z.ZodNullable<z.ZodNumber>;
         /** Percent. Null until Home Scout returns it (M-2). */
@@ -4840,7 +4843,7 @@ declare const rateCheckUsageSnapshot: z.ZodObject<{
     extraCount: z.ZodNumber;
     /** The live Platform Admin fee row `rate-check-text-overage`; null when it is missing or inactive. */
     overagePriceCents: z.ZodNullable<z.ZodNumber>;
-    /** Lowercase ISO 4217, "usd". */
+    /** "usd" (the sender's duty, §7; not checked here). */
     currency: z.ZodString;
     /** null until the month closes with extras. */
     charge: z.ZodNullable<z.ZodObject<{
@@ -4879,7 +4882,7 @@ declare const rateCheckUsageChangedEvent: z.ZodObject<{
         extraCount: z.ZodNumber;
         /** The live Platform Admin fee row `rate-check-text-overage`; null when it is missing or inactive. */
         overagePriceCents: z.ZodNullable<z.ZodNumber>;
-        /** Lowercase ISO 4217, "usd". */
+        /** "usd" (the sender's duty, §7; not checked here). */
         currency: z.ZodString;
         /** null until the month closes with extras. */
         charge: z.ZodNullable<z.ZodObject<{

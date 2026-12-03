@@ -199,3 +199,63 @@ for (const [entry, api] of [["ESM", esm], ["CJS", cjs]]) {
     assert.equal(api.rateCheckChangedEvent.safeParse({ ...CHANGED, id: "not-a-uuid" }).success, false, "envelope id is a uuid");
   });
 }
+
+// NURTURE AUDIT 34 HOLD N8-270 / N8-271, contract §7 (R-1109): the schemas check only what the contract names. A
+// receiver that refuses a real event loses that rate check, so every value below, which the first draft refused, parses.
+for (const [entry, api] of [["ESM", esm], ["CJS", cjs]]) {
+  test(`${entry}: N8-270 — values outside limits the contract never named now parse`, () => {
+    const cases = [
+      ["a 201-char agentName", { ...SNAPSHOT, agentName: "A".repeat(201) }],
+      ["sessionId with a dot", { ...SNAPSHOT, sessionId: "session.1" }],
+      ["code 0", { ...SNAPSHOT, code: 0 }],
+      ["rate 101", { ...SNAPSHOT, rate: 101 }],
+      ["apr 101", { ...SNAPSHOT, apr: 101 }],
+      ["an HTTPS quoteUrl over 2048 chars", { ...SNAPSHOT, quoteUrl: `https://kelly.checkyourrate.app/q?x=${"a".repeat(2100)}` }],
+      ["a 41-char assumed item", { ...SNAPSHOT, scenario: { ...SCENARIO, assumed: ["o".repeat(41)] } }],
+      ['derived [""]', { ...SNAPSHOT, scenario: { ...SCENARIO, derived: [""] } }],
+    ];
+    for (const [what, data] of cases) {
+      const r = api.rateCheckChangedEvent.safeParse({ ...CHANGED, tenantId: data.tenantId, data });
+      assert.equal(r.success, true, `${what}: ${JSON.stringify(r.error?.issues)}`);
+    }
+    const usage = [
+      ["a 501-char charge message", { ...USAGE, charge: { ...USAGE.charge, message: "m".repeat(501) } }],
+      ['"eur" currency', { ...USAGE, currency: "eur" }],
+      ["an id of 65 chars", { ...USAGE, relloUserId: "u".repeat(65) }],
+    ];
+    for (const [what, data] of usage) {
+      const r = api.rateCheckUsageChangedEvent.safeParse({ ...USAGE_CHANGED, data });
+      assert.equal(r.success, true, `${what}: ${JSON.stringify(r.error?.issues)}`);
+    }
+  });
+
+  test(`${entry}: §7 — a negative amount or count is still refused; an empty id, quoteUrl or currency too`, () => {
+    for (const [k, v] of [["code", -1], ["rate", -0.1], ["apr", -1]]) {
+      assert.equal(api.rateCheckSnapshot.safeParse({ ...SNAPSHOT, [k]: v }).success, false, `snapshot.${k} = ${v}`);
+    }
+    for (const k of ["priceDollars", "loanDollars", "downDollars", "downPercent", "ltvPercent", "creditScore", "termYears"]) {
+      assert.equal(api.rateCheckScenario.safeParse({ ...SCENARIO, [k]: -1 }).success, false, `scenario.${k} = -1`);
+    }
+    for (const k of ["count", "freeAllowance", "extraCount", "overagePriceCents"]) {
+      assert.equal(api.rateCheckUsageSnapshot.safeParse({ ...USAGE, [k]: -1 }).success, false, `usage.${k} = -1`);
+    }
+    for (const k of ["extraCount", "amountCents"]) {
+      assert.equal(api.rateCheckUsageCharge.safeParse({ ...USAGE.charge, [k]: -1 }).success, false, `charge.${k} = -1`);
+    }
+    assert.equal(api.rateCheckSnapshot.safeParse({ ...SNAPSHOT, sessionId: "" }).success, false, "empty id");
+    assert.equal(api.rateCheckSnapshot.safeParse({ ...SNAPSHOT, quoteUrl: "" }).success, false, "empty quoteUrl");
+    assert.equal(api.rateCheckUsageSnapshot.safeParse({ ...USAGE, currency: "" }).success, false, "empty currency");
+  });
+
+  test(`${entry}: N8-271 — an envelope whose tenantId differs from data.tenantId is refused, naming both`, () => {
+    const changed = api.rateCheckChangedEvent.safeParse({ ...CHANGED, tenantId: "tenant_other" });
+    assert.equal(changed.success, false);
+    assert.match(JSON.stringify(changed.error.issues), /envelope tenantId and data\.tenantId differ/);
+    const usage = api.rateCheckUsageChangedEvent.safeParse({ ...USAGE_CHANGED, data: { ...USAGE, tenantId: "tenant_other" } });
+    assert.equal(usage.success, false);
+    assert.match(JSON.stringify(usage.error.issues), /envelope tenantId and data\.tenantId differ/);
+    // The matching pair still parses.
+    assert.equal(api.rateCheckChangedEvent.safeParse(CHANGED).success, true);
+    assert.equal(api.rateCheckUsageChangedEvent.safeParse(USAGE_CHANGED).success, true);
+  });
+}

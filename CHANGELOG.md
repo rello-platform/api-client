@@ -28,6 +28,14 @@ Checks" tab, S-35) and each officer gets 100 free a month, then a per-rate-check
   (ESM and CJS).
 - Test: `tests/rate-check-events-1392.test.mjs` (both entries).
 
+### Changed in review (NURTURE AUDIT 34 HOLD N8-270 / N8-271; contract §7, Nurture KA R-1109)
+
+- The schemas check only what the contract names: ids are non-empty strings (no alphabet, no 64 cap); `code` is an int
+  ≥ 0; `agentName`, `charge.message` and the `assumed`/`derived` items have no length limits; `quoteUrl` is a non-empty
+  string (no URL parse, no 2048 cap); `rate`/`apr` are ≥ 0 with no upper limit; `currency` is a non-empty string. Kept:
+  E.164 phones, nothing negative, rev ≥ 1, month `YYYY-MM`, thread ≤ 30, uuid, ISO times, strict objects.
+- Both envelopes refuse an event whose `tenantId` differs from `data.tenantId` (the issue names both).
+
 ## v2.53.0 — 2026-12-02 (draft; untagged)
 
 ### Added — Refi Radar bought at checkout with the plan (Platform KA prompt 2663, N-8)

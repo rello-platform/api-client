@@ -17,13 +17,17 @@
  *   rate_check.usage_changed  lane (tenantId, relloUserId): the officer's count for one month
  *
  * Every key in `data` is always present; `null` is sent where the contract allows it, never an
- * absent key. Unknown keys are refused at every level (strict).
+ * absent key. Unknown keys are refused at every level (strict). Beyond the tables, the schemas check
+ * only what the contract's §7 names (R-1109): E.164 phones, non-empty ids, nothing negative, rev ≥ 1,
+ * month YYYY-MM, thread ≤ 30, uuid, ISO times, and the envelope's tenant equal to data's. No upper
+ * limits: a receiver that refuses a real event loses that rate check.
  *
  * Module-level helpers carry a `rateCheckEvt` prefix so tsup renames nothing else in the bundle.
  */
 import { z } from "zod";
 
-const rateCheckEvtId = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
+/** §7: every id is a non-empty string, no other limit. */
+const rateCheckEvtId = z.string().min(1);
 const rateCheckEvtTime = z.iso.datetime({ offset: true });
 /** E.164, as Rello stores both numbers of a rate check. */
 const rateCheckEvtPhone = z.string().regex(/^\+[1-9]\d{7,14}$/);
@@ -73,8 +77,8 @@ export const rateCheckScenario = z.strictObject({
   occupancy: rateCheckOccupancy.nullable(),
   property: rateCheckProperty.nullable(),
   termYears: z.number().int().min(0).nullable(),
-  assumed: z.array(z.string().min(1).max(40)),
-  derived: z.array(z.string().min(1).max(40)),
+  assumed: z.array(z.string()),
+  derived: z.array(z.string()),
 });
 export type RateCheckScenario = z.infer<typeof rateCheckScenario>;
 
@@ -105,7 +109,7 @@ export const rateCheckSnapshot = z.strictObject({
   /** Rello ProfessionalWorkItem.id; the id the M-2 action routes take. */
   workItemId: rateCheckEvtId,
   /** Shows as `R<code>`; null only on a task from before codes existed. */
-  code: z.number().int().min(1).nullable(),
+  code: z.number().int().min(0).nullable(),
   /** The officer's Rello User id (the task's owner). */
   relloUserId: rateCheckEvtId,
   /** The officer's Rello Agent id; null only when Rello can't resolve one. */
@@ -113,7 +117,7 @@ export const rateCheckSnapshot = z.strictObject({
   receivingNumber: rateCheckEvtPhone,
   agentNumber: rateCheckEvtPhone,
   /** Exactly one Rello RealtorProspect in this tenant matches the number; else null (PFP shows the phone). */
-  agentName: z.string().min(1).max(200).nullable(),
+  agentName: z.string().nullable(),
   taskState: rateCheckTaskState,
   sessionState: rateCheckSessionState,
   reason: rateCheckReason,
@@ -121,11 +125,11 @@ export const rateCheckSnapshot = z.strictObject({
   scenario: rateCheckScenario.nullable(),
   /** null = not priced yet. */
   pricingOutcome: rateCheckPricingOutcome.nullable(),
-  quoteUrl: z.url().max(2048).nullable(),
+  quoteUrl: z.string().min(1).nullable(),
   /** Percent. Null until Home Scout returns it (M-2). */
-  rate: z.number().min(0).max(100).nullable(),
+  rate: z.number().min(0).nullable(),
   /** Percent. Null until Home Scout returns it (M-2). */
-  apr: z.number().min(0).max(100).nullable(),
+  apr: z.number().min(0).nullable(),
   thread: z.array(rateCheckThreadItem).max(RATE_CHECK_THREAD_MAX),
   handedOffAt: rateCheckEvtTime,
   answeredAt: rateCheckEvtTime.nullable(),
@@ -139,13 +143,29 @@ export const rateCheckSnapshot = z.strictObject({
 });
 export type RateCheckSnapshot = z.infer<typeof rateCheckSnapshot>;
 
-export const rateCheckChangedEvent = z.strictObject({
-  id: z.uuid(),
-  type: z.literal("rate_check.changed"),
-  tenantId: rateCheckEvtId,
-  occurredAt: rateCheckEvtTime,
-  data: rateCheckSnapshot,
-});
+/**
+ * §7: an event naming two tenants is refused. The tenant is the signed envelope's; `data.tenantId` must equal it. Applied
+ * to both envelopes.
+ */
+function rateCheckEvtSameTenant(event: { tenantId: string; data: { tenantId: string } }, ctx: z.RefinementCtx): void {
+  if (event.tenantId !== event.data.tenantId) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["data", "tenantId"],
+      message: "envelope tenantId and data.tenantId differ: the event names two tenants",
+    });
+  }
+}
+
+export const rateCheckChangedEvent = z
+  .strictObject({
+    id: z.uuid(),
+    type: z.literal("rate_check.changed"),
+    tenantId: rateCheckEvtId,
+    occurredAt: rateCheckEvtTime,
+    data: rateCheckSnapshot,
+  })
+  .superRefine(rateCheckEvtSameTenant);
 export type RateCheckChangedEvent = z.infer<typeof rateCheckChangedEvent>;
 
 // ═══ rate_check.usage_changed ═══════════════════════════════════════════════
@@ -162,7 +182,7 @@ export const rateCheckUsageCharge = z.strictObject({
   status: rateCheckChargeStatus,
   extraCount: rateCheckEvtCount,
   amountCents: rateCheckEvtCount,
-  message: z.string().max(500).nullable(),
+  message: z.string().nullable(),
   chargedAt: rateCheckEvtTime.nullable(),
 });
 export type RateCheckUsageCharge = z.infer<typeof rateCheckUsageCharge>;
@@ -180,8 +200,8 @@ export const rateCheckUsageSnapshot = z.strictObject({
   extraCount: rateCheckEvtCount,
   /** The live Platform Admin fee row `rate-check-text-overage`; null when it is missing or inactive. */
   overagePriceCents: rateCheckEvtCount.nullable(),
-  /** Lowercase ISO 4217, "usd". */
-  currency: z.string().regex(/^[a-z]{3}$/),
+  /** "usd" (the sender's duty, §7; not checked here). */
+  currency: z.string().min(1),
   /** null until the month closes with extras. */
   charge: rateCheckUsageCharge.nullable(),
   rev: rateCheckEvtRev,
@@ -190,11 +210,13 @@ export const rateCheckUsageSnapshot = z.strictObject({
 });
 export type RateCheckUsageSnapshot = z.infer<typeof rateCheckUsageSnapshot>;
 
-export const rateCheckUsageChangedEvent = z.strictObject({
-  id: z.uuid(),
-  type: z.literal("rate_check.usage_changed"),
-  tenantId: rateCheckEvtId,
-  occurredAt: rateCheckEvtTime,
-  data: rateCheckUsageSnapshot,
-});
+export const rateCheckUsageChangedEvent = z
+  .strictObject({
+    id: z.uuid(),
+    type: z.literal("rate_check.usage_changed"),
+    tenantId: rateCheckEvtId,
+    occurredAt: rateCheckEvtTime,
+    data: rateCheckUsageSnapshot,
+  })
+  .superRefine(rateCheckEvtSameTenant);
 export type RateCheckUsageChangedEvent = z.infer<typeof rateCheckUsageChangedEvent>;
