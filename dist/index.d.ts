@@ -4457,6 +4457,453 @@ declare const smsRegistrationChangedEvent: z.ZodObject<{
 type SmsRegistrationChangedEvent = z.infer<typeof smsRegistrationChangedEvent>;
 
 /**
+ * Rate Check by Text → PFP (S-35 + S-37): the two events Rello sends PathfinderPro about a real
+ * estate agent's RATE CHECK text and the officer's monthly count. One contract for Rello's sender
+ * and PFP's receiver.
+ *
+ * Source: RATE-CHECK-EVENTS-CONTRACT-261203.md v1 (NURTURE KA 1391, ruling R-1103), built by
+ * Nurture Agent 1 (unit 1392). Field names, types, lanes and nullability are the contract's; this
+ * file is the authority once released.
+ *
+ * Transport: Rello's billing outbox (HMAC-SHA256 over the raw body, `RELLO_WEBHOOK_SIGNING_SECRET`),
+ * targetAppSlug "pathfinder-pro", the same envelope as billing.setup_charge_changed. The tenant is
+ * the envelope's; `data.tenantId` always equals it. Envelope occurredAt = data.occurredAt.
+ *
+ * Two lanes, each ordered by `rev` (apply a snapshot only when its rev is strictly greater than the
+ * one held for that lane):
+ *   rate_check.changed        lane (tenantId, sessionId): one full snapshot of one rate check
+ *   rate_check.usage_changed  lane (tenantId, relloUserId): the officer's count for one month
+ *
+ * Every key in `data` is always present; `null` is sent where the contract allows it, never an
+ * absent key. Unknown keys are refused at every level (strict).
+ *
+ * Module-level helpers carry a `rateCheckEvt` prefix so tsup renames nothing else in the bundle.
+ */
+
+/** A calendar month, `YYYY-MM`. Rello computes it; PFP never recomputes it. */
+declare const rateCheckMonth: z.ZodString;
+/** Rello's task state. Chip: OPEN, ACKNOWLEDGED, WAITING_ON_AGENT → New; ANSWERED → Answered; CLOSED → Closed. */
+declare const rateCheckTaskState: z.ZodEnum<{
+    OPEN: "OPEN";
+    CLOSED: "CLOSED";
+    ACKNOWLEDGED: "ACKNOWLEDGED";
+    WAITING_ON_AGENT: "WAITING_ON_AGENT";
+    ANSWERED: "ANSWERED";
+}>;
+type RateCheckTaskState = z.infer<typeof rateCheckTaskState>;
+/** The conversation's state; display only. */
+declare const rateCheckSessionState: z.ZodEnum<{
+    CLOSED: "CLOSED";
+    AWAITING_INPUTS: "AWAITING_INPUTS";
+    HANDED_OFF: "HANDED_OFF";
+    TRIAGE: "TRIAGE";
+}>;
+type RateCheckSessionState = z.infer<typeof rateCheckSessionState>;
+/** Why the rate check reached the officer. */
+declare const rateCheckReason: z.ZodEnum<{
+    complete_request: "complete_request";
+    review: "review";
+    clarification_fallback: "clarification_fallback";
+}>;
+type RateCheckReason = z.infer<typeof rateCheckReason>;
+/** Home Scout's pricing answer. "priced" means a quote link went back. */
+declare const rateCheckPricingOutcome: z.ZodEnum<{
+    unknown: "unknown";
+    priced: "priced";
+    unpriced: "unpriced";
+    stale: "stale";
+    no_lender: "no_lender";
+    not_licensed: "not_licensed";
+}>;
+type RateCheckPricingOutcome = z.infer<typeof rateCheckPricingOutcome>;
+declare const rateCheckOccupancy: z.ZodEnum<{
+    primary: "primary";
+    second_home: "second_home";
+    investment: "investment";
+}>;
+type RateCheckOccupancy = z.infer<typeof rateCheckOccupancy>;
+declare const rateCheckProperty: z.ZodEnum<{
+    single_family: "single_family";
+    condo: "condo";
+    townhome: "townhome";
+    manufactured: "manufactured";
+    multi_unit: "multi_unit";
+}>;
+type RateCheckProperty = z.infer<typeof rateCheckProperty>;
+/**
+ * The facts as Rello read them; each null when the agent didn't give it. `assumed` / `derived` name
+ * the facts that were not stated (e.g. ["occupancy"]). Rello stores no loan type, so there is none.
+ */
+declare const rateCheckScenario: z.ZodObject<{
+    priceDollars: z.ZodNullable<z.ZodNumber>;
+    loanDollars: z.ZodNullable<z.ZodNumber>;
+    downDollars: z.ZodNullable<z.ZodNumber>;
+    downPercent: z.ZodNullable<z.ZodNumber>;
+    ltvPercent: z.ZodNullable<z.ZodNumber>;
+    creditScore: z.ZodNullable<z.ZodNumber>;
+    creditReported: z.ZodNullable<z.ZodString>;
+    zip: z.ZodNullable<z.ZodString>;
+    occupancy: z.ZodNullable<z.ZodEnum<{
+        primary: "primary";
+        second_home: "second_home";
+        investment: "investment";
+    }>>;
+    property: z.ZodNullable<z.ZodEnum<{
+        single_family: "single_family";
+        condo: "condo";
+        townhome: "townhome";
+        manufactured: "manufactured";
+        multi_unit: "multi_unit";
+    }>>;
+    termYears: z.ZodNullable<z.ZodNumber>;
+    assumed: z.ZodArray<z.ZodString>;
+    derived: z.ZodArray<z.ZodString>;
+}, z.core.$strict>;
+type RateCheckScenario = z.infer<typeof rateCheckScenario>;
+/**
+ * One text of the thread. agent_text = the agent's texts in; agent_reply = what Rello texted the
+ * agent; mlo_alert = the alert to the officer's cell; mlo_relay = the officer's words relayed to the
+ * agent; mlo_note = a note to the officer.
+ */
+declare const rateCheckThreadKind: z.ZodEnum<{
+    agent_text: "agent_text";
+    agent_reply: "agent_reply";
+    mlo_alert: "mlo_alert";
+    mlo_relay: "mlo_relay";
+    mlo_note: "mlo_note";
+}>;
+type RateCheckThreadKind = z.infer<typeof rateCheckThreadKind>;
+declare const rateCheckThreadItem: z.ZodObject<{
+    direction: z.ZodEnum<{
+        out: "out";
+        in: "in";
+    }>;
+    kind: z.ZodEnum<{
+        agent_text: "agent_text";
+        agent_reply: "agent_reply";
+        mlo_alert: "mlo_alert";
+        mlo_relay: "mlo_relay";
+        mlo_note: "mlo_note";
+    }>;
+    body: z.ZodString;
+    at: z.ZodISODateTime;
+}, z.core.$strict>;
+type RateCheckThreadItem = z.infer<typeof rateCheckThreadItem>;
+/** The most texts a snapshot carries: the last 30, oldest first. */
+declare const RATE_CHECK_THREAD_MAX = 30;
+/** rate_check.changed `data`: one full snapshot of one rate check (lane tenantId + sessionId). */
+declare const rateCheckSnapshot: z.ZodObject<{
+    tenantId: z.ZodString;
+    /** Rello ProfessionalRateSession.id; PFP's key with the tenant. */
+    sessionId: z.ZodString;
+    /** Rello ProfessionalWorkItem.id; the id the M-2 action routes take. */
+    workItemId: z.ZodString;
+    /** Shows as `R<code>`; null only on a task from before codes existed. */
+    code: z.ZodNullable<z.ZodNumber>;
+    /** The officer's Rello User id (the task's owner). */
+    relloUserId: z.ZodString;
+    /** The officer's Rello Agent id; null only when Rello can't resolve one. */
+    relloAgentId: z.ZodNullable<z.ZodString>;
+    receivingNumber: z.ZodString;
+    agentNumber: z.ZodString;
+    /** Exactly one Rello RealtorProspect in this tenant matches the number; else null (PFP shows the phone). */
+    agentName: z.ZodNullable<z.ZodString>;
+    taskState: z.ZodEnum<{
+        OPEN: "OPEN";
+        CLOSED: "CLOSED";
+        ACKNOWLEDGED: "ACKNOWLEDGED";
+        WAITING_ON_AGENT: "WAITING_ON_AGENT";
+        ANSWERED: "ANSWERED";
+    }>;
+    sessionState: z.ZodEnum<{
+        CLOSED: "CLOSED";
+        AWAITING_INPUTS: "AWAITING_INPUTS";
+        HANDED_OFF: "HANDED_OFF";
+        TRIAGE: "TRIAGE";
+    }>;
+    reason: z.ZodEnum<{
+        complete_request: "complete_request";
+        review: "review";
+        clarification_fallback: "clarification_fallback";
+    }>;
+    agentQuestion: z.ZodString;
+    scenario: z.ZodNullable<z.ZodObject<{
+        priceDollars: z.ZodNullable<z.ZodNumber>;
+        loanDollars: z.ZodNullable<z.ZodNumber>;
+        downDollars: z.ZodNullable<z.ZodNumber>;
+        downPercent: z.ZodNullable<z.ZodNumber>;
+        ltvPercent: z.ZodNullable<z.ZodNumber>;
+        creditScore: z.ZodNullable<z.ZodNumber>;
+        creditReported: z.ZodNullable<z.ZodString>;
+        zip: z.ZodNullable<z.ZodString>;
+        occupancy: z.ZodNullable<z.ZodEnum<{
+            primary: "primary";
+            second_home: "second_home";
+            investment: "investment";
+        }>>;
+        property: z.ZodNullable<z.ZodEnum<{
+            single_family: "single_family";
+            condo: "condo";
+            townhome: "townhome";
+            manufactured: "manufactured";
+            multi_unit: "multi_unit";
+        }>>;
+        termYears: z.ZodNullable<z.ZodNumber>;
+        assumed: z.ZodArray<z.ZodString>;
+        derived: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>>;
+    /** null = not priced yet. */
+    pricingOutcome: z.ZodNullable<z.ZodEnum<{
+        unknown: "unknown";
+        priced: "priced";
+        unpriced: "unpriced";
+        stale: "stale";
+        no_lender: "no_lender";
+        not_licensed: "not_licensed";
+    }>>;
+    quoteUrl: z.ZodNullable<z.ZodURL>;
+    /** Percent. Null until Home Scout returns it (M-2). */
+    rate: z.ZodNullable<z.ZodNumber>;
+    /** Percent. Null until Home Scout returns it (M-2). */
+    apr: z.ZodNullable<z.ZodNumber>;
+    thread: z.ZodArray<z.ZodObject<{
+        direction: z.ZodEnum<{
+            out: "out";
+            in: "in";
+        }>;
+        kind: z.ZodEnum<{
+            agent_text: "agent_text";
+            agent_reply: "agent_reply";
+            mlo_alert: "mlo_alert";
+            mlo_relay: "mlo_relay";
+            mlo_note: "mlo_note";
+        }>;
+        body: z.ZodString;
+        at: z.ZodISODateTime;
+    }, z.core.$strict>>;
+    handedOffAt: z.ZodISODateTime;
+    answeredAt: z.ZodNullable<z.ZodISODateTime>;
+    closedAt: z.ZodNullable<z.ZodISODateTime>;
+    receivedAt: z.ZodISODateTime;
+    /** The usage month this rate check counts in (§2). One rate check counts once, in one month, forever. */
+    countedMonth: z.ZodString;
+    rev: z.ZodNumber;
+    /** Display only; order by `rev`. */
+    occurredAt: z.ZodISODateTime;
+}, z.core.$strict>;
+type RateCheckSnapshot = z.infer<typeof rateCheckSnapshot>;
+declare const rateCheckChangedEvent: z.ZodObject<{
+    id: z.ZodUUID;
+    type: z.ZodLiteral<"rate_check.changed">;
+    tenantId: z.ZodString;
+    occurredAt: z.ZodISODateTime;
+    data: z.ZodObject<{
+        tenantId: z.ZodString;
+        /** Rello ProfessionalRateSession.id; PFP's key with the tenant. */
+        sessionId: z.ZodString;
+        /** Rello ProfessionalWorkItem.id; the id the M-2 action routes take. */
+        workItemId: z.ZodString;
+        /** Shows as `R<code>`; null only on a task from before codes existed. */
+        code: z.ZodNullable<z.ZodNumber>;
+        /** The officer's Rello User id (the task's owner). */
+        relloUserId: z.ZodString;
+        /** The officer's Rello Agent id; null only when Rello can't resolve one. */
+        relloAgentId: z.ZodNullable<z.ZodString>;
+        receivingNumber: z.ZodString;
+        agentNumber: z.ZodString;
+        /** Exactly one Rello RealtorProspect in this tenant matches the number; else null (PFP shows the phone). */
+        agentName: z.ZodNullable<z.ZodString>;
+        taskState: z.ZodEnum<{
+            OPEN: "OPEN";
+            CLOSED: "CLOSED";
+            ACKNOWLEDGED: "ACKNOWLEDGED";
+            WAITING_ON_AGENT: "WAITING_ON_AGENT";
+            ANSWERED: "ANSWERED";
+        }>;
+        sessionState: z.ZodEnum<{
+            CLOSED: "CLOSED";
+            AWAITING_INPUTS: "AWAITING_INPUTS";
+            HANDED_OFF: "HANDED_OFF";
+            TRIAGE: "TRIAGE";
+        }>;
+        reason: z.ZodEnum<{
+            complete_request: "complete_request";
+            review: "review";
+            clarification_fallback: "clarification_fallback";
+        }>;
+        agentQuestion: z.ZodString;
+        scenario: z.ZodNullable<z.ZodObject<{
+            priceDollars: z.ZodNullable<z.ZodNumber>;
+            loanDollars: z.ZodNullable<z.ZodNumber>;
+            downDollars: z.ZodNullable<z.ZodNumber>;
+            downPercent: z.ZodNullable<z.ZodNumber>;
+            ltvPercent: z.ZodNullable<z.ZodNumber>;
+            creditScore: z.ZodNullable<z.ZodNumber>;
+            creditReported: z.ZodNullable<z.ZodString>;
+            zip: z.ZodNullable<z.ZodString>;
+            occupancy: z.ZodNullable<z.ZodEnum<{
+                primary: "primary";
+                second_home: "second_home";
+                investment: "investment";
+            }>>;
+            property: z.ZodNullable<z.ZodEnum<{
+                single_family: "single_family";
+                condo: "condo";
+                townhome: "townhome";
+                manufactured: "manufactured";
+                multi_unit: "multi_unit";
+            }>>;
+            termYears: z.ZodNullable<z.ZodNumber>;
+            assumed: z.ZodArray<z.ZodString>;
+            derived: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>>;
+        /** null = not priced yet. */
+        pricingOutcome: z.ZodNullable<z.ZodEnum<{
+            unknown: "unknown";
+            priced: "priced";
+            unpriced: "unpriced";
+            stale: "stale";
+            no_lender: "no_lender";
+            not_licensed: "not_licensed";
+        }>>;
+        quoteUrl: z.ZodNullable<z.ZodURL>;
+        /** Percent. Null until Home Scout returns it (M-2). */
+        rate: z.ZodNullable<z.ZodNumber>;
+        /** Percent. Null until Home Scout returns it (M-2). */
+        apr: z.ZodNullable<z.ZodNumber>;
+        thread: z.ZodArray<z.ZodObject<{
+            direction: z.ZodEnum<{
+                out: "out";
+                in: "in";
+            }>;
+            kind: z.ZodEnum<{
+                agent_text: "agent_text";
+                agent_reply: "agent_reply";
+                mlo_alert: "mlo_alert";
+                mlo_relay: "mlo_relay";
+                mlo_note: "mlo_note";
+            }>;
+            body: z.ZodString;
+            at: z.ZodISODateTime;
+        }, z.core.$strict>>;
+        handedOffAt: z.ZodISODateTime;
+        answeredAt: z.ZodNullable<z.ZodISODateTime>;
+        closedAt: z.ZodNullable<z.ZodISODateTime>;
+        receivedAt: z.ZodISODateTime;
+        /** The usage month this rate check counts in (§2). One rate check counts once, in one month, forever. */
+        countedMonth: z.ZodString;
+        rev: z.ZodNumber;
+        /** Display only; order by `rev`. */
+        occurredAt: z.ZodISODateTime;
+    }, z.core.$strict>;
+}, z.core.$strict>;
+type RateCheckChangedEvent = z.infer<typeof rateCheckChangedEvent>;
+/**
+ * scheduled: the month is still open; billed after it closes. pending: in flight. paid. payment_needed:
+ * the card was declined (texts and replies never stop). manual: Rello can't charge automatically
+ * (`message` says why). unknown: Stripe's outcome isn't known yet.
+ */
+declare const rateCheckChargeStatus: z.ZodEnum<{
+    unknown: "unknown";
+    manual: "manual";
+    pending: "pending";
+    paid: "paid";
+    scheduled: "scheduled";
+    payment_needed: "payment_needed";
+}>;
+type RateCheckChargeStatus = z.infer<typeof rateCheckChargeStatus>;
+declare const rateCheckUsageCharge: z.ZodObject<{
+    status: z.ZodEnum<{
+        unknown: "unknown";
+        manual: "manual";
+        pending: "pending";
+        paid: "paid";
+        scheduled: "scheduled";
+        payment_needed: "payment_needed";
+    }>;
+    extraCount: z.ZodNumber;
+    amountCents: z.ZodNumber;
+    message: z.ZodNullable<z.ZodString>;
+    chargedAt: z.ZodNullable<z.ZodISODateTime>;
+}, z.core.$strict>;
+type RateCheckUsageCharge = z.infer<typeof rateCheckUsageCharge>;
+/** rate_check.usage_changed `data`: the officer's count for one month (lane tenantId + relloUserId). */
+declare const rateCheckUsageSnapshot: z.ZodObject<{
+    tenantId: z.ZodString;
+    relloUserId: z.ZodString;
+    relloAgentId: z.ZodNullable<z.ZodString>;
+    month: z.ZodString;
+    count: z.ZodNumber;
+    /** 100 today. Sent so PFP never hardcodes it. */
+    freeAllowance: z.ZodNumber;
+    /** max(0, count − freeAllowance). */
+    extraCount: z.ZodNumber;
+    /** The live Platform Admin fee row `rate-check-text-overage`; null when it is missing or inactive. */
+    overagePriceCents: z.ZodNullable<z.ZodNumber>;
+    /** Lowercase ISO 4217, "usd". */
+    currency: z.ZodString;
+    /** null until the month closes with extras. */
+    charge: z.ZodNullable<z.ZodObject<{
+        status: z.ZodEnum<{
+            unknown: "unknown";
+            manual: "manual";
+            pending: "pending";
+            paid: "paid";
+            scheduled: "scheduled";
+            payment_needed: "payment_needed";
+        }>;
+        extraCount: z.ZodNumber;
+        amountCents: z.ZodNumber;
+        message: z.ZodNullable<z.ZodString>;
+        chargedAt: z.ZodNullable<z.ZodISODateTime>;
+    }, z.core.$strict>>;
+    rev: z.ZodNumber;
+    /** Display only; order by `rev`. */
+    occurredAt: z.ZodISODateTime;
+}, z.core.$strict>;
+type RateCheckUsageSnapshot = z.infer<typeof rateCheckUsageSnapshot>;
+declare const rateCheckUsageChangedEvent: z.ZodObject<{
+    id: z.ZodUUID;
+    type: z.ZodLiteral<"rate_check.usage_changed">;
+    tenantId: z.ZodString;
+    occurredAt: z.ZodISODateTime;
+    data: z.ZodObject<{
+        tenantId: z.ZodString;
+        relloUserId: z.ZodString;
+        relloAgentId: z.ZodNullable<z.ZodString>;
+        month: z.ZodString;
+        count: z.ZodNumber;
+        /** 100 today. Sent so PFP never hardcodes it. */
+        freeAllowance: z.ZodNumber;
+        /** max(0, count − freeAllowance). */
+        extraCount: z.ZodNumber;
+        /** The live Platform Admin fee row `rate-check-text-overage`; null when it is missing or inactive. */
+        overagePriceCents: z.ZodNullable<z.ZodNumber>;
+        /** Lowercase ISO 4217, "usd". */
+        currency: z.ZodString;
+        /** null until the month closes with extras. */
+        charge: z.ZodNullable<z.ZodObject<{
+            status: z.ZodEnum<{
+                unknown: "unknown";
+                manual: "manual";
+                pending: "pending";
+                paid: "paid";
+                scheduled: "scheduled";
+                payment_needed: "payment_needed";
+            }>;
+            extraCount: z.ZodNumber;
+            amountCents: z.ZodNumber;
+            message: z.ZodNullable<z.ZodString>;
+            chargedAt: z.ZodNullable<z.ZodISODateTime>;
+        }, z.core.$strict>>;
+        rev: z.ZodNumber;
+        /** Display only; order by `rev`. */
+        occurredAt: z.ZodISODateTime;
+    }, z.core.$strict>;
+}, z.core.$strict>;
+type RateCheckUsageChangedEvent = z.infer<typeof rateCheckUsageChangedEvent>;
+
+/**
  * PFP Gateway P-1: Rello's tenant-bound v1 billing reads (SPEC-PFP-GATEWAY.md
  * §4.2 "Read-through on unknown"; Platform KA prompt 1221, rulings 1220/1247).
  * One contract for Rello's routes and PathfinderPro's callers.
@@ -5373,4 +5820,4 @@ declare function createRelloClient(config?: RelloClientConfig): RelloClient;
  */
 declare function createServiceClient(config: ServiceClientConfig): ServiceClient;
 
-export { ADDON_QUANTITY_ERROR_CODES, ADDON_QUANTITY_IDEMPOTENCY_ERROR_CODES, ADDON_QUANTITY_IDEMPOTENCY_HEADER, ADDON_QUANTITY_IDEMPOTENCY_KEY_LENGTH, ADD_ONS_READ_ERROR_CODES, ADD_ON_CHARGE_ONCE_ERROR_CODES, ADD_ON_CHARGE_ONCE_IDEMPOTENCY_HEADER, ADD_ON_CHARGE_ONCE_IDEMPOTENCY_HEADER_ALIAS, ADD_ON_CHARGE_ONCE_MANUAL_REASONS, ADD_ON_START_ERROR_CODES, ADD_ON_START_IDEMPOTENCY_HEADER, ADD_ON_START_REQUIRES_PAYMENT_METHOD, type AddOnChargeOnceAnswer, type AddOnChargeOnceCharged, type AddOnChargeOnceDeclined, type AddOnChargeOnceError, type AddOnChargeOnceErrorCode, type AddOnChargeOnceManual, type AddOnChargeOnceManualReason, type AddOnChargeOnceQuery, type AddOnChargeOnceRequest, type AddOnChargeOnceUnknown, type AddOnOneTimePrice, type AddOnQuantityError, type AddOnQuantityErrorCode, type AddOnQuantityIdempotencyErrorCode, type AddOnQuantityOtherError, type AddOnQuantityRequest, type AddOnQuantityResponse, type AddOnStartCardReturn, type AddOnStartError, type AddOnStartErrorCode, type AddOnStartRequest, type AddOnStartRequiresPaymentMethod, type AddOnStartResponse, type AddOnStartResult, type AddOnUnitPrice, type AddOnsReadError, type AddOnsReadErrorCode, type AddressNormalizeFreeFormInput, type AddressNormalizeMatchedBy, type AddressNormalizePreSplitInput, type AddressNormalizeRequest, type AddressNormalizeResponse, AdminResource, type Agent, type AgentProvisionPayload, type AlreadyMember, type AppInfo, AuthResource, type BatchTagsResult, type BillingStatus, type BusinessIndustry, type BusinessType, type CachedKey, type CallerTenantScope, type CanSendInput, type CanSendResult, type ChargeConflict, type CheckoutInput, type ContextCacheResponse, type ConversionScore, type CreateActivityInput, type CreateEventInput, type CreateLeadInput, type CreateSegmentInput, EMBED_SESSION_EXPIRED_MESSAGE, EMBED_SURFACES, EMBED_SURFACE_SCOPE, EMBED_TOKEN_AUDIENCE, EMBED_TOKEN_ERRORS, EMBED_TOKEN_ERROR_STATUS, EMBED_TOKEN_INVALID_REASONS, EMBED_TOKEN_MESSAGE, EMBED_TOKEN_PREFIX, EMBED_TOKEN_REFRESH_MESSAGE, EMBED_TOKEN_SCOPES, type EffectiveSettings, type EmbedSurface, type EmbedTokenErrorCode, type EmbedTokenInvalidReason, type EmbedTokenMintRequest, type EmbedTokenMintResponse, type EmbedTokenScope, type EmbedTokenVerifyInvalid, type EmbedTokenVerifyRequest, type EmbedTokenVerifyResponse, type EmbedTokenVerifyValid, type EmitSignalBatchResult, type EmitSignalInput, type EnrollFlowInput, type EnrollJourneyInput, type Enrollment, type EntitlementResult, type EntityType, type Event, type ExtraMlosExceedQuantityError, type FeeChangedConflict, type FeeNotFound, type FeeSlugQuery, type FindByTagsInput, type FindByTagsResult, type ImplicitApiKeyUse, type InternalError, type Journey, type JourneyListParams, type Lead, type LeadShare, type LeadShareLead, type LeadShareOwner, type LeadSharesListParams, type LeadsPage, type LicensedAgentMatchCandidate, type LicensedAgentMatchConfidence, type LicensedAgentMatchInput, type LicensedAgentMatchLicenseStatus, type LicensedAgentMatchRequest, type LicensedAgentMatchResponse, type LicensedAgentMatchResult, type ListLeadsParams, type LogAiUsageInput, type LogAiUsageResponse, type LoginQuantityNeeded, type LoginlessAgentCreateRequest, type LoginlessAgentCreateResponse, type LoginlessAgentRemoveRequest, type LoginlessAgentRemoveResponse, type MembersExceedQuantityError, type MembersExceedTargetError, type MiloContentInput, type MiloContentResponse, type MiloOptimizationInput, type MiloOptimizationResponse, type NurtureDecision, type NurtureDecisionParams, type OfflineInteractionResponse, type OneTimeFeeQuote, PLAN_CLASSES, PLAN_GRANTS_READ_ERROR_CODES, PLAN_SWITCH_DEDICATED_ERROR_CODES, PLAN_SWITCH_ERROR_CODES, PLAN_SWITCH_INTERVALS, PLAN_SWITCH_KEEP_ADDONS, PLAN_SWITCH_PROMOTION_CODE_MAX_LENGTH, PLAN_TRIAL_START_ERROR_CODES, PREVIEW_STALE_REASONS, PROPERTY_AUTOFILL_FIELD_KEYS, PUBLIC_CHECKOUT_ADDON_ERROR_CODES, PUBLIC_CHECKOUT_ADDON_ERROR_STATUS, PUBLIC_CHECKOUT_ADDON_KEYS, PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY, PUBLIC_CHECKOUT_CYR_QUANTITY, PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY, type PlanClass, type PlanGrantsReadError, type PlanGrantsReadErrorCode, type PlanGrantsReadResponse, PlanSwitchApiError, type PlanSwitchAppliedResponse, type PlanSwitchApps, type PlanSwitchError, type PlanSwitchErrorCode, type PlanSwitchInterval, type PlanSwitchKeepAddOn, type PlanSwitchOpenResponse, type PlanSwitchOperationResponse, type PlanSwitchOperationStatus, type PlanSwitchOtherError, type PlanSwitchPreviewLine, type PlanSwitchPreviewPromotion, type PlanSwitchPreviewQuery, type PlanSwitchPreviewResponse, type PlanSwitchPreviewSubscription, type PlanSwitchPromotionCouponTerms, type PlanSwitchRequest, type PlanSwitchRequestParsed, type PlanSwitchResponse, type PlanSwitchStep, type PlanSwitchStepState, type PlanTrialStartError, type PlanTrialStartErrorCode, type PlanTrialStartRequest, type PlanTrialStartResponse, type PlanTrialState, type PlatformCaller, type PlatformKeyUsageConfig, type PlatformKeyValidator, type PlatformKeyValidatorConfig, type PreviewStaleError, type PreviewStaleReason, type PropertyAutofillAttomSummary, type PropertyAutofillFieldKey, type PropertyAutofillFieldShape, type PropertyAutofillFreeFormInput, type PropertyAutofillListing, type PropertyAutofillPreSplitInput, type PropertyAutofillPropertyStatus, type PropertyAutofillPropertyType, type PropertyAutofillRequest, type PropertyAutofillResponse, type PropertyAutofillResponseError, type PropertyAutofillResponseSuccess, type ProvisionedAgent, type PublicCheckoutAddOn, type PublicCheckoutAddOnErrorCode, type PublicCheckoutAddOnKey, type PublicCheckoutErrorBody, type PublicCheckoutPricingAddOn, type PublicCheckoutRequest, ROSTER_ERROR_CODES, type RecordOfflineInteractionInput, type RegistrationConflict, RelloAuthError, RelloClient, type RelloClientConfig, RelloError, RelloForbiddenError, RelloNotFoundError, type RelloPermissionSelfCheckConfig, RelloRateLimitError, RelloUnavailableError, RelloValidationError, type ReportIngestInput, type RosterError, type RosterErrorCode, type RosterErrorParsed, type Segment, type SegmentRules, type SelfCheckResult, type ServiceBearerGuardConfig, ServiceClient, type ServiceClientConfig, type SetupChargeChangedEvent, type SetupChargeEnvelope, type SetupChargeRequest, type SetupChargeStatus, type SignatureQuantityNeeded, type SmsOtpRequest, type SmsRegistrationChangedEvent, type SmsRegistrationEnvelope, type SmsRegistrationRequest, type SmsRegistrationStatus, type SwitchInProgressError, TENANT_ADD_ON_STATUSES, type Tag, type TagSearchParams, type TagsListParams, type TeamAgent, type TeamLoginRosterMember, type TeamLoginRosterQuery, type TeamLoginRosterResponse, type TeamMemberCreateRequest, type TeamMemberCreateResponse, type TeamMemberRemoveRequest, type TeamMemberRemoveResponse, type TeamMemberSignInLinkRequest, type TeamMemberSignInLinkResponse, type TeamStats, type TenantAppAccessResponse, type TenantCyrState, type TenantDisablePayload, type TenantEnablePayload, type TenantPlanGrants, type TenantProvisioningPayload, USAGE_MAX_PENDING_KEYS, type UpdateAgentInput, type UpdateLeadInput, type UsageFlushOutcome, type UsageFlushResult, type UsageInput, type V1AddOnRead, type V1AddOnTenantSubscription, type V1AddOnsReadResponse, type V1TenantMatchError, V1_TENANT_MATCH_ERRORS, type ValidateCallOptions, type ValidateSessionError, type ValidateSessionInput, type ValidateSessionResponse, type ValidatedTenant, type ValidatedUser, type ValidatorNullReason, type ValidatorNullReport, addOnChargeOnceAnswerSchema, addOnChargeOnceChargedSchema, addOnChargeOnceDeclinedSchema, addOnChargeOnceErrorSchema, addOnChargeOnceManualSchema, addOnChargeOnceQuerySchema, addOnChargeOnceRequestIdSchema, addOnChargeOnceRequestSchema, addOnChargeOnceUnknownSchema, addOnOneTimePriceSchema, addOnQuantityErrorSchema, addOnQuantityOtherErrorSchema, addOnQuantityRequestSchema, addOnQuantityResponseSchema, addOnStartCardReturnSchema, addOnStartErrorSchema, addOnStartRequestSchema, addOnStartRequiresPaymentMethodSchema, addOnStartResponseSchema, addOnStartResultSchema, addOnUnitPriceSchema, addOnsReadErrorSchema, agentProvisionPayloadSchema, alreadyMemberSchema, appNotEnabledForTenantError, businessIndustry, businessType, callerHasPermission, callerTenantScope, chargeConflict, createPlatformKeyValidator, createRelloClient, createRelloPermissionSelfCheck, createServiceBearerGuard, createServiceClient, embedTokenMintRequestSchema, embedTokenMintResponseSchema, embedTokenVerifyInvalidSchema, embedTokenVerifyRequestSchema, embedTokenVerifyResponseSchema, embedTokenVerifyValidSchema, extraMlosExceedQuantityErrorSchema, feeChangedConflict, feeNotFound, feeSlugQuery, getHarvestHomeBaseUrl, getImplicitApiKeyCount, getImplicitApiKeyUses, getMiloBaseUrl, getOvenBaseUrl, getPathfinderProBaseUrl, getPropertyEngineBaseUrl, getPropertyEngineHeaders, getRelloBaseUrl, hasPropertyEngineCredentials, internalError, isExtraMlosExceedQuantityError, isInAnchorWindow, isMembersExceedQuantityError, isMembersExceedTargetError, isPlanClass, isRosterErrorCode, loginQuantityNeededSchema, loginlessAgentCreateRequestSchema, loginlessAgentCreateResponseSchema, loginlessAgentRemoveRequestSchema, loginlessAgentRemoveResponseSchema, membersExceedQuantityErrorSchema, membersExceedTargetErrorSchema, oneTimeFeeQuote, parseAgentPayload, parseTenantPayload, planGrantsReadErrorSchema, planGrantsReadResponseSchema, planSwitchAppliedResponseSchema, planSwitchErrorSchema, planSwitchOpenResponseSchema, planSwitchOperationResponseSchema, planSwitchOtherErrorSchema, planSwitchPreviewLineSchema, planSwitchPreviewQuerySchema, planSwitchPreviewResponseSchema, planSwitchPreviewSubscriptionSchema, planSwitchRequestSchema, planSwitchResponseSchema, planSwitchStepSchema, planTrialStartErrorSchema, planTrialStartRequestSchema, planTrialStartResponseSchema, planTrialStateSchema, previewStaleErrorSchema, provisionedAgentSchema, publicCheckoutAddOnIssueCode, publicCheckoutAddOnSchema, publicCheckoutPricingAddOnSchema, publicCheckoutRequestSchema, quoteVersion, registrationConflict, resetImplicitApiKeyUses, rosterErrorSchema, runRelloPermissionSelfCheck, setupChargeChangedEvent, setupChargeEnvelope, setupChargeRequest, setupChargeStatus, signatureQuantityNeededSchema, smsOtpRequest, smsRegistrationChangedEvent, smsRegistrationEnvelope, smsRegistrationRequest, smsRegistrationStatus, switchInProgressErrorSchema, teamLoginRosterMemberSchema, teamLoginRosterQuerySchema, teamLoginRosterResponseSchema, teamMemberCreateRequestSchema, teamMemberCreateResponseSchema, teamMemberRemoveRequestSchema, teamMemberRemoveResponseSchema, teamMemberSignInLinkRequestSchema, teamMemberSignInLinkResponseSchema, tenantAppAccessResponseSchema, tenantCyrStateSchema, tenantDisablePayloadSchema, tenantEnablePayloadSchema, tenantPlanGrantsSchema, tenantProvisioningPayloadSchema, v1AddOnReadSchema, v1AddOnTenantSubscriptionSchema, v1AddOnsReadResponseSchema, v1TenantMatchErrorSchema };
+export { ADDON_QUANTITY_ERROR_CODES, ADDON_QUANTITY_IDEMPOTENCY_ERROR_CODES, ADDON_QUANTITY_IDEMPOTENCY_HEADER, ADDON_QUANTITY_IDEMPOTENCY_KEY_LENGTH, ADD_ONS_READ_ERROR_CODES, ADD_ON_CHARGE_ONCE_ERROR_CODES, ADD_ON_CHARGE_ONCE_IDEMPOTENCY_HEADER, ADD_ON_CHARGE_ONCE_IDEMPOTENCY_HEADER_ALIAS, ADD_ON_CHARGE_ONCE_MANUAL_REASONS, ADD_ON_START_ERROR_CODES, ADD_ON_START_IDEMPOTENCY_HEADER, ADD_ON_START_REQUIRES_PAYMENT_METHOD, type AddOnChargeOnceAnswer, type AddOnChargeOnceCharged, type AddOnChargeOnceDeclined, type AddOnChargeOnceError, type AddOnChargeOnceErrorCode, type AddOnChargeOnceManual, type AddOnChargeOnceManualReason, type AddOnChargeOnceQuery, type AddOnChargeOnceRequest, type AddOnChargeOnceUnknown, type AddOnOneTimePrice, type AddOnQuantityError, type AddOnQuantityErrorCode, type AddOnQuantityIdempotencyErrorCode, type AddOnQuantityOtherError, type AddOnQuantityRequest, type AddOnQuantityResponse, type AddOnStartCardReturn, type AddOnStartError, type AddOnStartErrorCode, type AddOnStartRequest, type AddOnStartRequiresPaymentMethod, type AddOnStartResponse, type AddOnStartResult, type AddOnUnitPrice, type AddOnsReadError, type AddOnsReadErrorCode, type AddressNormalizeFreeFormInput, type AddressNormalizeMatchedBy, type AddressNormalizePreSplitInput, type AddressNormalizeRequest, type AddressNormalizeResponse, AdminResource, type Agent, type AgentProvisionPayload, type AlreadyMember, type AppInfo, AuthResource, type BatchTagsResult, type BillingStatus, type BusinessIndustry, type BusinessType, type CachedKey, type CallerTenantScope, type CanSendInput, type CanSendResult, type ChargeConflict, type CheckoutInput, type ContextCacheResponse, type ConversionScore, type CreateActivityInput, type CreateEventInput, type CreateLeadInput, type CreateSegmentInput, EMBED_SESSION_EXPIRED_MESSAGE, EMBED_SURFACES, EMBED_SURFACE_SCOPE, EMBED_TOKEN_AUDIENCE, EMBED_TOKEN_ERRORS, EMBED_TOKEN_ERROR_STATUS, EMBED_TOKEN_INVALID_REASONS, EMBED_TOKEN_MESSAGE, EMBED_TOKEN_PREFIX, EMBED_TOKEN_REFRESH_MESSAGE, EMBED_TOKEN_SCOPES, type EffectiveSettings, type EmbedSurface, type EmbedTokenErrorCode, type EmbedTokenInvalidReason, type EmbedTokenMintRequest, type EmbedTokenMintResponse, type EmbedTokenScope, type EmbedTokenVerifyInvalid, type EmbedTokenVerifyRequest, type EmbedTokenVerifyResponse, type EmbedTokenVerifyValid, type EmitSignalBatchResult, type EmitSignalInput, type EnrollFlowInput, type EnrollJourneyInput, type Enrollment, type EntitlementResult, type EntityType, type Event, type ExtraMlosExceedQuantityError, type FeeChangedConflict, type FeeNotFound, type FeeSlugQuery, type FindByTagsInput, type FindByTagsResult, type ImplicitApiKeyUse, type InternalError, type Journey, type JourneyListParams, type Lead, type LeadShare, type LeadShareLead, type LeadShareOwner, type LeadSharesListParams, type LeadsPage, type LicensedAgentMatchCandidate, type LicensedAgentMatchConfidence, type LicensedAgentMatchInput, type LicensedAgentMatchLicenseStatus, type LicensedAgentMatchRequest, type LicensedAgentMatchResponse, type LicensedAgentMatchResult, type ListLeadsParams, type LogAiUsageInput, type LogAiUsageResponse, type LoginQuantityNeeded, type LoginlessAgentCreateRequest, type LoginlessAgentCreateResponse, type LoginlessAgentRemoveRequest, type LoginlessAgentRemoveResponse, type MembersExceedQuantityError, type MembersExceedTargetError, type MiloContentInput, type MiloContentResponse, type MiloOptimizationInput, type MiloOptimizationResponse, type NurtureDecision, type NurtureDecisionParams, type OfflineInteractionResponse, type OneTimeFeeQuote, PLAN_CLASSES, PLAN_GRANTS_READ_ERROR_CODES, PLAN_SWITCH_DEDICATED_ERROR_CODES, PLAN_SWITCH_ERROR_CODES, PLAN_SWITCH_INTERVALS, PLAN_SWITCH_KEEP_ADDONS, PLAN_SWITCH_PROMOTION_CODE_MAX_LENGTH, PLAN_TRIAL_START_ERROR_CODES, PREVIEW_STALE_REASONS, PROPERTY_AUTOFILL_FIELD_KEYS, PUBLIC_CHECKOUT_ADDON_ERROR_CODES, PUBLIC_CHECKOUT_ADDON_ERROR_STATUS, PUBLIC_CHECKOUT_ADDON_KEYS, PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY, PUBLIC_CHECKOUT_CYR_QUANTITY, PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY, type PlanClass, type PlanGrantsReadError, type PlanGrantsReadErrorCode, type PlanGrantsReadResponse, PlanSwitchApiError, type PlanSwitchAppliedResponse, type PlanSwitchApps, type PlanSwitchError, type PlanSwitchErrorCode, type PlanSwitchInterval, type PlanSwitchKeepAddOn, type PlanSwitchOpenResponse, type PlanSwitchOperationResponse, type PlanSwitchOperationStatus, type PlanSwitchOtherError, type PlanSwitchPreviewLine, type PlanSwitchPreviewPromotion, type PlanSwitchPreviewQuery, type PlanSwitchPreviewResponse, type PlanSwitchPreviewSubscription, type PlanSwitchPromotionCouponTerms, type PlanSwitchRequest, type PlanSwitchRequestParsed, type PlanSwitchResponse, type PlanSwitchStep, type PlanSwitchStepState, type PlanTrialStartError, type PlanTrialStartErrorCode, type PlanTrialStartRequest, type PlanTrialStartResponse, type PlanTrialState, type PlatformCaller, type PlatformKeyUsageConfig, type PlatformKeyValidator, type PlatformKeyValidatorConfig, type PreviewStaleError, type PreviewStaleReason, type PropertyAutofillAttomSummary, type PropertyAutofillFieldKey, type PropertyAutofillFieldShape, type PropertyAutofillFreeFormInput, type PropertyAutofillListing, type PropertyAutofillPreSplitInput, type PropertyAutofillPropertyStatus, type PropertyAutofillPropertyType, type PropertyAutofillRequest, type PropertyAutofillResponse, type PropertyAutofillResponseError, type PropertyAutofillResponseSuccess, type ProvisionedAgent, type PublicCheckoutAddOn, type PublicCheckoutAddOnErrorCode, type PublicCheckoutAddOnKey, type PublicCheckoutErrorBody, type PublicCheckoutPricingAddOn, type PublicCheckoutRequest, RATE_CHECK_THREAD_MAX, ROSTER_ERROR_CODES, type RateCheckChangedEvent, type RateCheckChargeStatus, type RateCheckOccupancy, type RateCheckPricingOutcome, type RateCheckProperty, type RateCheckReason, type RateCheckScenario, type RateCheckSessionState, type RateCheckSnapshot, type RateCheckTaskState, type RateCheckThreadItem, type RateCheckThreadKind, type RateCheckUsageChangedEvent, type RateCheckUsageCharge, type RateCheckUsageSnapshot, type RecordOfflineInteractionInput, type RegistrationConflict, RelloAuthError, RelloClient, type RelloClientConfig, RelloError, RelloForbiddenError, RelloNotFoundError, type RelloPermissionSelfCheckConfig, RelloRateLimitError, RelloUnavailableError, RelloValidationError, type ReportIngestInput, type RosterError, type RosterErrorCode, type RosterErrorParsed, type Segment, type SegmentRules, type SelfCheckResult, type ServiceBearerGuardConfig, ServiceClient, type ServiceClientConfig, type SetupChargeChangedEvent, type SetupChargeEnvelope, type SetupChargeRequest, type SetupChargeStatus, type SignatureQuantityNeeded, type SmsOtpRequest, type SmsRegistrationChangedEvent, type SmsRegistrationEnvelope, type SmsRegistrationRequest, type SmsRegistrationStatus, type SwitchInProgressError, TENANT_ADD_ON_STATUSES, type Tag, type TagSearchParams, type TagsListParams, type TeamAgent, type TeamLoginRosterMember, type TeamLoginRosterQuery, type TeamLoginRosterResponse, type TeamMemberCreateRequest, type TeamMemberCreateResponse, type TeamMemberRemoveRequest, type TeamMemberRemoveResponse, type TeamMemberSignInLinkRequest, type TeamMemberSignInLinkResponse, type TeamStats, type TenantAppAccessResponse, type TenantCyrState, type TenantDisablePayload, type TenantEnablePayload, type TenantPlanGrants, type TenantProvisioningPayload, USAGE_MAX_PENDING_KEYS, type UpdateAgentInput, type UpdateLeadInput, type UsageFlushOutcome, type UsageFlushResult, type UsageInput, type V1AddOnRead, type V1AddOnTenantSubscription, type V1AddOnsReadResponse, type V1TenantMatchError, V1_TENANT_MATCH_ERRORS, type ValidateCallOptions, type ValidateSessionError, type ValidateSessionInput, type ValidateSessionResponse, type ValidatedTenant, type ValidatedUser, type ValidatorNullReason, type ValidatorNullReport, addOnChargeOnceAnswerSchema, addOnChargeOnceChargedSchema, addOnChargeOnceDeclinedSchema, addOnChargeOnceErrorSchema, addOnChargeOnceManualSchema, addOnChargeOnceQuerySchema, addOnChargeOnceRequestIdSchema, addOnChargeOnceRequestSchema, addOnChargeOnceUnknownSchema, addOnOneTimePriceSchema, addOnQuantityErrorSchema, addOnQuantityOtherErrorSchema, addOnQuantityRequestSchema, addOnQuantityResponseSchema, addOnStartCardReturnSchema, addOnStartErrorSchema, addOnStartRequestSchema, addOnStartRequiresPaymentMethodSchema, addOnStartResponseSchema, addOnStartResultSchema, addOnUnitPriceSchema, addOnsReadErrorSchema, agentProvisionPayloadSchema, alreadyMemberSchema, appNotEnabledForTenantError, businessIndustry, businessType, callerHasPermission, callerTenantScope, chargeConflict, createPlatformKeyValidator, createRelloClient, createRelloPermissionSelfCheck, createServiceBearerGuard, createServiceClient, embedTokenMintRequestSchema, embedTokenMintResponseSchema, embedTokenVerifyInvalidSchema, embedTokenVerifyRequestSchema, embedTokenVerifyResponseSchema, embedTokenVerifyValidSchema, extraMlosExceedQuantityErrorSchema, feeChangedConflict, feeNotFound, feeSlugQuery, getHarvestHomeBaseUrl, getImplicitApiKeyCount, getImplicitApiKeyUses, getMiloBaseUrl, getOvenBaseUrl, getPathfinderProBaseUrl, getPropertyEngineBaseUrl, getPropertyEngineHeaders, getRelloBaseUrl, hasPropertyEngineCredentials, internalError, isExtraMlosExceedQuantityError, isInAnchorWindow, isMembersExceedQuantityError, isMembersExceedTargetError, isPlanClass, isRosterErrorCode, loginQuantityNeededSchema, loginlessAgentCreateRequestSchema, loginlessAgentCreateResponseSchema, loginlessAgentRemoveRequestSchema, loginlessAgentRemoveResponseSchema, membersExceedQuantityErrorSchema, membersExceedTargetErrorSchema, oneTimeFeeQuote, parseAgentPayload, parseTenantPayload, planGrantsReadErrorSchema, planGrantsReadResponseSchema, planSwitchAppliedResponseSchema, planSwitchErrorSchema, planSwitchOpenResponseSchema, planSwitchOperationResponseSchema, planSwitchOtherErrorSchema, planSwitchPreviewLineSchema, planSwitchPreviewQuerySchema, planSwitchPreviewResponseSchema, planSwitchPreviewSubscriptionSchema, planSwitchRequestSchema, planSwitchResponseSchema, planSwitchStepSchema, planTrialStartErrorSchema, planTrialStartRequestSchema, planTrialStartResponseSchema, planTrialStateSchema, previewStaleErrorSchema, provisionedAgentSchema, publicCheckoutAddOnIssueCode, publicCheckoutAddOnSchema, publicCheckoutPricingAddOnSchema, publicCheckoutRequestSchema, quoteVersion, rateCheckChangedEvent, rateCheckChargeStatus, rateCheckMonth, rateCheckOccupancy, rateCheckPricingOutcome, rateCheckProperty, rateCheckReason, rateCheckScenario, rateCheckSessionState, rateCheckSnapshot, rateCheckTaskState, rateCheckThreadItem, rateCheckThreadKind, rateCheckUsageChangedEvent, rateCheckUsageCharge, rateCheckUsageSnapshot, registrationConflict, resetImplicitApiKeyUses, rosterErrorSchema, runRelloPermissionSelfCheck, setupChargeChangedEvent, setupChargeEnvelope, setupChargeRequest, setupChargeStatus, signatureQuantityNeededSchema, smsOtpRequest, smsRegistrationChangedEvent, smsRegistrationEnvelope, smsRegistrationRequest, smsRegistrationStatus, switchInProgressErrorSchema, teamLoginRosterMemberSchema, teamLoginRosterQuerySchema, teamLoginRosterResponseSchema, teamMemberCreateRequestSchema, teamMemberCreateResponseSchema, teamMemberRemoveRequestSchema, teamMemberRemoveResponseSchema, teamMemberSignInLinkRequestSchema, teamMemberSignInLinkResponseSchema, tenantAppAccessResponseSchema, tenantCyrStateSchema, tenantDisablePayloadSchema, tenantEnablePayloadSchema, tenantPlanGrantsSchema, tenantProvisioningPayloadSchema, v1AddOnReadSchema, v1AddOnTenantSubscriptionSchema, v1AddOnsReadResponseSchema, v1TenantMatchErrorSchema };

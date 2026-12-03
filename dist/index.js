@@ -3066,8 +3066,127 @@ var smsRegistrationChangedEvent = z6.strictObject({
   data: smsRegistrationEnvelope
 });
 
-// src/types/v1-billing-reads.ts
+// src/types/rate-check-events.ts
 import { z as z7 } from "zod";
+var rateCheckEvtId = z7.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
+var rateCheckEvtTime = z7.iso.datetime({ offset: true });
+var rateCheckEvtPhone = z7.string().regex(/^\+[1-9]\d{7,14}$/);
+var rateCheckMonth = z7.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+var rateCheckEvtRev = z7.number().int().min(1);
+var rateCheckEvtCount = z7.number().int().min(0);
+var rateCheckTaskState = z7.enum(["OPEN", "ACKNOWLEDGED", "WAITING_ON_AGENT", "ANSWERED", "CLOSED"]);
+var rateCheckSessionState = z7.enum(["AWAITING_INPUTS", "HANDED_OFF", "CLOSED", "TRIAGE"]);
+var rateCheckReason = z7.enum(["complete_request", "review", "clarification_fallback"]);
+var rateCheckPricingOutcome = z7.enum(["priced", "unpriced", "stale", "no_lender", "not_licensed", "unknown"]);
+var rateCheckOccupancy = z7.enum(["primary", "second_home", "investment"]);
+var rateCheckProperty = z7.enum(["single_family", "condo", "townhome", "manufactured", "multi_unit"]);
+var rateCheckScenario = z7.strictObject({
+  priceDollars: z7.number().int().min(0).nullable(),
+  loanDollars: z7.number().int().min(0).nullable(),
+  downDollars: z7.number().int().min(0).nullable(),
+  downPercent: z7.number().min(0).nullable(),
+  ltvPercent: z7.number().min(0).nullable(),
+  creditScore: z7.number().int().min(0).nullable(),
+  creditReported: z7.string().nullable(),
+  zip: z7.string().nullable(),
+  occupancy: rateCheckOccupancy.nullable(),
+  property: rateCheckProperty.nullable(),
+  termYears: z7.number().int().min(0).nullable(),
+  assumed: z7.array(z7.string().min(1).max(40)),
+  derived: z7.array(z7.string().min(1).max(40))
+});
+var rateCheckThreadKind = z7.enum(["agent_text", "agent_reply", "mlo_alert", "mlo_relay", "mlo_note"]);
+var rateCheckThreadItem = z7.strictObject({
+  direction: z7.enum(["in", "out"]),
+  kind: rateCheckThreadKind,
+  body: z7.string(),
+  at: rateCheckEvtTime
+});
+var RATE_CHECK_THREAD_MAX = 30;
+var rateCheckSnapshot = z7.strictObject({
+  tenantId: rateCheckEvtId,
+  /** Rello ProfessionalRateSession.id; PFP's key with the tenant. */
+  sessionId: rateCheckEvtId,
+  /** Rello ProfessionalWorkItem.id; the id the M-2 action routes take. */
+  workItemId: rateCheckEvtId,
+  /** Shows as `R<code>`; null only on a task from before codes existed. */
+  code: z7.number().int().min(1).nullable(),
+  /** The officer's Rello User id (the task's owner). */
+  relloUserId: rateCheckEvtId,
+  /** The officer's Rello Agent id; null only when Rello can't resolve one. */
+  relloAgentId: rateCheckEvtId.nullable(),
+  receivingNumber: rateCheckEvtPhone,
+  agentNumber: rateCheckEvtPhone,
+  /** Exactly one Rello RealtorProspect in this tenant matches the number; else null (PFP shows the phone). */
+  agentName: z7.string().min(1).max(200).nullable(),
+  taskState: rateCheckTaskState,
+  sessionState: rateCheckSessionState,
+  reason: rateCheckReason,
+  agentQuestion: z7.string(),
+  scenario: rateCheckScenario.nullable(),
+  /** null = not priced yet. */
+  pricingOutcome: rateCheckPricingOutcome.nullable(),
+  quoteUrl: z7.url().max(2048).nullable(),
+  /** Percent. Null until Home Scout returns it (M-2). */
+  rate: z7.number().min(0).max(100).nullable(),
+  /** Percent. Null until Home Scout returns it (M-2). */
+  apr: z7.number().min(0).max(100).nullable(),
+  thread: z7.array(rateCheckThreadItem).max(RATE_CHECK_THREAD_MAX),
+  handedOffAt: rateCheckEvtTime,
+  answeredAt: rateCheckEvtTime.nullable(),
+  closedAt: rateCheckEvtTime.nullable(),
+  receivedAt: rateCheckEvtTime,
+  /** The usage month this rate check counts in (§2). One rate check counts once, in one month, forever. */
+  countedMonth: rateCheckMonth,
+  rev: rateCheckEvtRev,
+  /** Display only; order by `rev`. */
+  occurredAt: rateCheckEvtTime
+});
+var rateCheckChangedEvent = z7.strictObject({
+  id: z7.uuid(),
+  type: z7.literal("rate_check.changed"),
+  tenantId: rateCheckEvtId,
+  occurredAt: rateCheckEvtTime,
+  data: rateCheckSnapshot
+});
+var rateCheckChargeStatus = z7.enum(["scheduled", "pending", "paid", "payment_needed", "manual", "unknown"]);
+var rateCheckUsageCharge = z7.strictObject({
+  status: rateCheckChargeStatus,
+  extraCount: rateCheckEvtCount,
+  amountCents: rateCheckEvtCount,
+  message: z7.string().max(500).nullable(),
+  chargedAt: rateCheckEvtTime.nullable()
+});
+var rateCheckUsageSnapshot = z7.strictObject({
+  tenantId: rateCheckEvtId,
+  relloUserId: rateCheckEvtId,
+  relloAgentId: rateCheckEvtId.nullable(),
+  month: rateCheckMonth,
+  count: rateCheckEvtCount,
+  /** 100 today. Sent so PFP never hardcodes it. */
+  freeAllowance: rateCheckEvtCount,
+  /** max(0, count − freeAllowance). */
+  extraCount: rateCheckEvtCount,
+  /** The live Platform Admin fee row `rate-check-text-overage`; null when it is missing or inactive. */
+  overagePriceCents: rateCheckEvtCount.nullable(),
+  /** Lowercase ISO 4217, "usd". */
+  currency: z7.string().regex(/^[a-z]{3}$/),
+  /** null until the month closes with extras. */
+  charge: rateCheckUsageCharge.nullable(),
+  rev: rateCheckEvtRev,
+  /** Display only; order by `rev`. */
+  occurredAt: rateCheckEvtTime
+});
+var rateCheckUsageChangedEvent = z7.strictObject({
+  id: z7.uuid(),
+  type: z7.literal("rate_check.usage_changed"),
+  tenantId: rateCheckEvtId,
+  occurredAt: rateCheckEvtTime,
+  data: rateCheckUsageSnapshot
+});
+
+// src/types/v1-billing-reads.ts
+import { z as z8 } from "zod";
 var V1_TENANT_MATCH_ERRORS = Object.freeze({
   /** A tenant-scoped key sent an X-Tenant-Id naming another tenant. Nothing was read for either. */
   tenantHeaderMismatch: "Forbidden \u2014 tenant header does not match credential",
@@ -3077,40 +3196,40 @@ var V1_TENANT_MATCH_ERRORS = Object.freeze({
 function appNotEnabledForTenantError(appSlug) {
   return `Forbidden \u2014 app '${appSlug}' is not enabled for tenant`;
 }
-var v1TenantMatchErrorSchema = z7.object({ error: z7.string().min(1) });
-var planGrantsReadResponseSchema = z7.object({
-  rev: z7.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  grants: z7.array(z7.string().min(1)),
-  planSlug: z7.string().min(1),
+var v1TenantMatchErrorSchema = z8.object({ error: z8.string().min(1) });
+var planGrantsReadResponseSchema = z8.object({
+  rev: z8.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  grants: z8.array(z8.string().min(1)),
+  planSlug: z8.string().min(1),
   cyr: tenantCyrStateSchema.nullable(),
   /** v2.43.0 (G-10R-2t-A): the Full PFP plan trial. null = none; ABSENT = an older Rello (unknown); never defaulted to null. */
   trial: planTrialStateSchema.nullable().optional(),
   /** v2.45.0 (UPGRADE-TO-RELLO, ./plan-class.ts): "rello" | "app" today; a plain string, compare with isPlanClass(). ABSENT = an older Rello. */
-  planClass: z7.string().min(1).optional()
+  planClass: z8.string().min(1).optional()
 });
 var PLAN_GRANTS_READ_ERROR_CODES = ["no_plan_grants", "plan_grants_unavailable"];
-var planGrantsReadErrorSchema = z7.object({ error: z7.enum(PLAN_GRANTS_READ_ERROR_CODES) });
-var addOnUnitPriceSchema = z7.object({
-  monthly: z7.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
-  yearly: z7.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable()
+var planGrantsReadErrorSchema = z8.object({ error: z8.enum(PLAN_GRANTS_READ_ERROR_CODES) });
+var addOnUnitPriceSchema = z8.object({
+  monthly: z8.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+  yearly: z8.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable()
 });
-var addOnOneTimePriceSchema = z7.object({
-  monthly: z7.null(),
-  yearly: z7.null(),
-  once: z7.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable()
+var addOnOneTimePriceSchema = z8.object({
+  monthly: z8.null(),
+  yearly: z8.null(),
+  once: z8.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable()
 });
 var TENANT_ADD_ON_STATUSES = ["ACTIVE", "TRIALING", "PAST_DUE", "CANCELED", "INCOMPLETE"];
-var v1AddOnTenantSubscriptionSchema = z7.object({
-  status: z7.string().min(1),
-  quantity: z7.number().int().nonnegative(),
-  requestedQuantity: z7.number().int().nonnegative().nullable(),
-  quantityRev: z7.string().regex(/^\d{1,19}$/).nullable(),
-  trialEndsAt: z7.string().datetime({ offset: true }).nullable()
+var v1AddOnTenantSubscriptionSchema = z8.object({
+  status: z8.string().min(1),
+  quantity: z8.number().int().nonnegative(),
+  requestedQuantity: z8.number().int().nonnegative().nullable(),
+  quantityRev: z8.string().regex(/^\d{1,19}$/).nullable(),
+  trialEndsAt: z8.string().datetime({ offset: true }).nullable()
 });
 var v1AddOnReadFields = {
-  id: z7.string().min(1),
-  appSlug: z7.string().min(1),
-  name: z7.string().min(1),
+  id: z8.string().min(1),
+  appSlug: z8.string().min(1),
+  name: z8.string().min(1),
   /**
    * The row's stable catalog key (PFP Gateway U6; Platform KA prompt 1697):
    * Rello's addOnCatalogKeyOf(metadata) — metadata.catalogKey, else
@@ -3119,52 +3238,52 @@ var v1AddOnReadFields = {
    *   string — the key; null — Rello answered and the row has none (never "");
    *   absent — a Rello that predates the field. Absent is NOT "no key".
    */
-  key: z7.string().min(1).nullable().optional(),
-  isActive: z7.boolean(),
+  key: z8.string().min(1).nullable().optional(),
+  isActive: z8.boolean(),
   tenantAddOn: v1AddOnTenantSubscriptionSchema.nullable()
 };
-var v1AddOnReadSchema = z7.discriminatedUnion("type", [
-  z7.object({ ...v1AddOnReadFields, type: z7.literal("RECURRING"), price: addOnUnitPriceSchema }),
-  z7.object({ ...v1AddOnReadFields, type: z7.literal("ONE_TIME"), price: addOnOneTimePriceSchema })
+var v1AddOnReadSchema = z8.discriminatedUnion("type", [
+  z8.object({ ...v1AddOnReadFields, type: z8.literal("RECURRING"), price: addOnUnitPriceSchema }),
+  z8.object({ ...v1AddOnReadFields, type: z8.literal("ONE_TIME"), price: addOnOneTimePriceSchema })
 ]);
-var v1AddOnsReadResponseSchema = z7.object({ addOns: z7.array(v1AddOnReadSchema) });
+var v1AddOnsReadResponseSchema = z8.object({ addOns: z8.array(v1AddOnReadSchema) });
 var ADD_ONS_READ_ERROR_CODES = ["add_ons_unavailable"];
-var addOnsReadErrorSchema = z7.object({ error: z7.enum(ADD_ONS_READ_ERROR_CODES) });
+var addOnsReadErrorSchema = z8.object({ error: z8.enum(ADD_ONS_READ_ERROR_CODES) });
 var ADD_ON_START_IDEMPOTENCY_HEADER = "X-Idempotency-Key";
-var addOnStartCardReturnSchema = z7.object({
-  successUrl: z7.string().url().max(2048),
-  cancelUrl: z7.string().url().max(2048)
+var addOnStartCardReturnSchema = z8.object({
+  successUrl: z8.string().url().max(2048),
+  cancelUrl: z8.string().url().max(2048)
 }).strict();
-var addOnStartRequestSchema = z7.object({
-  addOnId: z7.string().min(1),
-  quantity: z7.number().int().positive().optional(),
-  trial: z7.boolean().optional(),
-  quantityRev: z7.union([z7.number().int().nonnegative(), z7.string().regex(/^\d{1,18}$/)]).optional(),
+var addOnStartRequestSchema = z8.object({
+  addOnId: z8.string().min(1),
+  quantity: z8.number().int().positive().optional(),
+  trial: z8.boolean().optional(),
+  quantityRev: z8.union([z8.number().int().nonnegative(), z8.string().regex(/^\d{1,18}$/)]).optional(),
   cardReturn: addOnStartCardReturnSchema.optional()
 }).strict();
-var addOnStartResponseSchema = z7.object({
-  success: z7.literal(true),
-  data: z7.object({
-    tenantAddOnId: z7.string().min(1),
-    status: z7.string().min(1),
-    trialEndsAt: z7.string().datetime({ offset: true }).nullable().optional()
+var addOnStartResponseSchema = z8.object({
+  success: z8.literal(true),
+  data: z8.object({
+    tenantAddOnId: z8.string().min(1),
+    status: z8.string().min(1),
+    trialEndsAt: z8.string().datetime({ offset: true }).nullable().optional()
   })
 });
 var ADD_ON_START_REQUIRES_PAYMENT_METHOD = "REQUIRES_PAYMENT_METHOD";
-var addOnStartRequiresPaymentMethodSchema = z7.object({
-  success: z7.literal(true),
-  data: z7.object({
-    status: z7.literal(ADD_ON_START_REQUIRES_PAYMENT_METHOD),
-    checkoutUrl: z7.string().url(),
-    checkoutSessionId: z7.string().min(1),
-    expiresAt: z7.string().datetime({ offset: true })
+var addOnStartRequiresPaymentMethodSchema = z8.object({
+  success: z8.literal(true),
+  data: z8.object({
+    status: z8.literal(ADD_ON_START_REQUIRES_PAYMENT_METHOD),
+    checkoutUrl: z8.string().url(),
+    checkoutSessionId: z8.string().min(1),
+    expiresAt: z8.string().datetime({ offset: true })
   })
 });
-var addOnStartResultSchema = z7.union([addOnStartRequiresPaymentMethodSchema, addOnStartResponseSchema]);
-var addOnStartErrorSchema = z7.object({
-  success: z7.literal(false),
-  error: z7.string().min(1),
-  code: z7.string().min(1).optional()
+var addOnStartResultSchema = z8.union([addOnStartRequiresPaymentMethodSchema, addOnStartResponseSchema]);
+var addOnStartErrorSchema = z8.object({
+  success: z8.literal(false),
+  error: z8.string().min(1),
+  code: z8.string().min(1).optional()
 }).loose();
 var ADD_ON_START_ERROR_CODES = [
   "not_a_check_your_rate_addon",
@@ -3188,9 +3307,9 @@ function isPlanClass(value) {
 }
 
 // src/types/embed-token.ts
-import { z as z8 } from "zod";
-var embedTokenId = z8.string().min(1);
-var embedTokenTime = z8.iso.datetime({ offset: true });
+import { z as z9 } from "zod";
+var embedTokenId = z9.string().min(1);
+var embedTokenTime = z9.iso.datetime({ offset: true });
 var EMBED_SURFACES = ["identity", "rate-widget"];
 var EMBED_TOKEN_SCOPES = ["hs:identity-editor", "hs:rate-widget"];
 var EMBED_SURFACE_SCOPE = Object.freeze({
@@ -3199,43 +3318,43 @@ var EMBED_SURFACE_SCOPE = Object.freeze({
 });
 var EMBED_TOKEN_AUDIENCE = "home-scout";
 var EMBED_TOKEN_PREFIX = "rpe_";
-var embedTokenScope = z8.enum(EMBED_TOKEN_SCOPES);
-var embedTokenMintRequestSchema = z8.object({
+var embedTokenScope = z9.enum(EMBED_TOKEN_SCOPES);
+var embedTokenMintRequestSchema = z9.object({
   agentId: embedTokenId,
-  surface: z8.enum(EMBED_SURFACES)
+  surface: z9.enum(EMBED_SURFACES)
 }).strict();
-var embedTokenMintResponseSchema = z8.object({
-  token: z8.string().startsWith(EMBED_TOKEN_PREFIX).min(EMBED_TOKEN_PREFIX.length + 1),
+var embedTokenMintResponseSchema = z9.object({
+  token: z9.string().startsWith(EMBED_TOKEN_PREFIX).min(EMBED_TOKEN_PREFIX.length + 1),
   /** ISO-8601. */
   expiresAt: embedTokenTime,
-  audience: z8.literal(EMBED_TOKEN_AUDIENCE),
+  audience: z9.literal(EMBED_TOKEN_AUDIENCE),
   scope: embedTokenScope,
   tenantId: embedTokenId,
   agentId: embedTokenId
 }).strict();
-var embedTokenVerifyRequestSchema = z8.object({
-  token: z8.string().min(1)
+var embedTokenVerifyRequestSchema = z9.object({
+  token: z9.string().min(1)
 }).strict();
 var EMBED_TOKEN_INVALID_REASONS = ["expired", "revoked", "unknown_token"];
-var embedTokenVerifyValidSchema = z8.object({
-  valid: z8.literal(true),
+var embedTokenVerifyValidSchema = z9.object({
+  valid: z9.literal(true),
   tenantId: embedTokenId,
   agentId: embedTokenId,
   scope: embedTokenScope,
   /** ISO-8601. */
   expiresAt: embedTokenTime
 }).strict();
-var embedTokenVerifyInvalidSchema = z8.object({
-  valid: z8.literal(false),
-  reason: z8.enum(EMBED_TOKEN_INVALID_REASONS)
+var embedTokenVerifyInvalidSchema = z9.object({
+  valid: z9.literal(false),
+  reason: z9.enum(EMBED_TOKEN_INVALID_REASONS)
 }).strict();
-var embedTokenVerifyResponseSchema = z8.discriminatedUnion("valid", [
+var embedTokenVerifyResponseSchema = z9.discriminatedUnion("valid", [
   embedTokenVerifyValidSchema,
   embedTokenVerifyInvalidSchema
 ]);
-var tenantAppAccessResponseSchema = z8.object({
+var tenantAppAccessResponseSchema = z9.object({
   tenantId: embedTokenId,
-  servable: z8.boolean()
+  servable: z9.boolean()
 }).strict();
 var EMBED_TOKEN_ERRORS = Object.freeze({
   UNKNOWN_FIELD: "UNKNOWN_FIELD",
@@ -3262,7 +3381,7 @@ var EMBED_TOKEN_MESSAGE = "pfp-embed:token";
 var EMBED_SESSION_EXPIRED_MESSAGE = "pfp-embed:session-expired";
 
 // src/types/public-checkout.ts
-import { z as z9 } from "zod";
+import { z as z10 } from "zod";
 var PUBLIC_CHECKOUT_ADDON_KEYS = ["check-your-rate", "pfp-extra-signature", "refi-radar"];
 var PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY = 100;
 var PUBLIC_CHECKOUT_CYR_QUANTITY = 1;
@@ -3285,29 +3404,29 @@ var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
   idempotency_key_reused: 409,
   addon_already_active: 409
 };
-var publicCheckoutAddOnSchema = z9.object({
-  catalogKey: z9.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
-  quantity: z9.number().int().min(1).max(PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY)
+var publicCheckoutAddOnSchema = z10.object({
+  catalogKey: z10.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
+  quantity: z10.number().int().min(1).max(PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY)
 }).strict();
 var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var BROWSER_BINDING_RE = /^[0-9a-f]{64}$/;
 var CODE_PARAM = "publicCheckoutCode";
-var publicCheckoutRequestSchema = z9.object({
-  appSlug: z9.string(),
-  planSlug: z9.string().refine((s) => s.trim().length > 0, { message: "planSlug must not be blank" }),
-  billingCycle: z9.enum(["MONTHLY", "ANNUAL"]),
-  customer: z9.object({
-    email: z9.string().refine((s) => s.trim().length > 0 && EMAIL_RE.test(s), { message: "customer.email must be a valid email" }),
-    name: z9.string().optional().catch(void 0)
+var publicCheckoutRequestSchema = z10.object({
+  appSlug: z10.string(),
+  planSlug: z10.string().refine((s) => s.trim().length > 0, { message: "planSlug must not be blank" }),
+  billingCycle: z10.enum(["MONTHLY", "ANNUAL"]),
+  customer: z10.object({
+    email: z10.string().refine((s) => s.trim().length > 0 && EMAIL_RE.test(s), { message: "customer.email must be a valid email" }),
+    name: z10.string().optional().catch(void 0)
   }),
-  idempotencyKey: z9.string().min(8).max(128),
-  browserBinding: z9.string().regex(BROWSER_BINDING_RE).optional(),
+  idempotencyKey: z10.string().min(8).max(128),
+  browserBinding: z10.string().regex(BROWSER_BINDING_RE).optional(),
   // Passed through whatever its shape (never a refusal), exactly as Rello's hand parser read it: Rello takes
   // `metadata ?? {}` and enumerates it, so an object's string values go on as caller_<key>, an array or a string
   // enumerates into caller_<index>, and anything else adds nothing (GD-4000, KA 2543).
-  metadata: z9.unknown().optional(),
-  homeownerTier: z9.unknown().optional(),
-  addOns: z9.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional()
+  metadata: z10.unknown().optional(),
+  homeownerTier: z10.unknown().optional(),
+  addOns: z10.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional()
 }).superRefine((body, ctx) => {
   const seen = /* @__PURE__ */ new Set();
   (body.addOns ?? []).forEach((line, i) => {
@@ -3348,12 +3467,12 @@ function publicCheckoutAddOnIssueCode(issue) {
   if (issue.path.length === 3 && issue.path[2] === "quantity") return "addon_quantity_out_of_range";
   return "addon_not_offered";
 }
-var publicCheckoutPricingAddOnSchema = z9.object({
-  catalogKey: z9.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
-  name: z9.string(),
-  monthlyPriceCents: z9.number().int().nonnegative().nullable(),
-  yearlyPriceCents: z9.number().int().nonnegative().nullable(),
-  maxQuantity: z9.number().int().nonnegative().nullable()
+var publicCheckoutPricingAddOnSchema = z10.object({
+  catalogKey: z10.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
+  name: z10.string(),
+  monthlyPriceCents: z10.number().int().nonnegative().nullable(),
+  yearlyPriceCents: z10.number().int().nonnegative().nullable(),
+  maxQuantity: z10.number().int().nonnegative().nullable()
 });
 
 // src/index.ts
@@ -3406,6 +3525,7 @@ export {
   PUBLIC_CHECKOUT_CYR_QUANTITY,
   PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY,
   PlanSwitchApiError,
+  RATE_CHECK_THREAD_MAX,
   ROSTER_ERROR_CODES,
   RelloAuthError,
   RelloClient,
@@ -3516,6 +3636,22 @@ export {
   publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema,
   quoteVersion,
+  rateCheckChangedEvent,
+  rateCheckChargeStatus,
+  rateCheckMonth,
+  rateCheckOccupancy,
+  rateCheckPricingOutcome,
+  rateCheckProperty,
+  rateCheckReason,
+  rateCheckScenario,
+  rateCheckSessionState,
+  rateCheckSnapshot,
+  rateCheckTaskState,
+  rateCheckThreadItem,
+  rateCheckThreadKind,
+  rateCheckUsageChangedEvent,
+  rateCheckUsageCharge,
+  rateCheckUsageSnapshot,
   registrationConflict,
   resetImplicitApiKeyUses,
   rosterErrorSchema,

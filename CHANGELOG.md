@@ -6,6 +6,28 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.54.0 — 2026-12-03
+
+### Added — Rate Check by Text → PFP: `rate_check.changed` and `rate_check.usage_changed` (Nurture KA prompt 1392, R-1103)
+
+Kelly, 2026-12-02: a real estate agent's RATE CHECK text shows in PFP (Check Your Rate step 5 and a Pipeline "Rate
+Checks" tab, S-35) and each officer gets 100 free a month, then a per-rate-check charge (S-37). Contract:
+`RATE-CHECK-EVENTS-CONTRACT-261203.md` v1 (Nurture KA 1391). Additive: no existing schema, type or export changes.
+
+- `rateCheckChangedEvent` (`type: "rate_check.changed"`, `data: rateCheckSnapshot`): one full snapshot of one rate
+  check, lane `(tenantId, sessionId)`, `rev` ≥ 1. With `rateCheckScenario`, `rateCheckThreadItem` (at most
+  `RATE_CHECK_THREAD_MAX` = 30, oldest first) and the enums `rateCheckTaskState`, `rateCheckSessionState`,
+  `rateCheckReason`, `rateCheckPricingOutcome`, `rateCheckOccupancy`, `rateCheckProperty`, `rateCheckThreadKind`.
+- `rateCheckUsageChangedEvent` (`type: "rate_check.usage_changed"`, `data: rateCheckUsageSnapshot`): the officer's
+  count for one month, lane `(tenantId, relloUserId)`, with `rateCheckUsageCharge` and `rateCheckChargeStatus`.
+- `rateCheckMonth`: `YYYY-MM`.
+- Every object is strict, and every key is always present (`null` where the contract allows it, never absent). The
+  envelope is the billing outbox's, as `setupChargeChangedEvent`.
+- Types: `RateCheckSnapshot`, `RateCheckChangedEvent`, `RateCheckUsageSnapshot`, `RateCheckUsageChangedEvent`,
+  `RateCheckScenario`, `RateCheckThreadItem`, `RateCheckUsageCharge` and one per enum. Exported from the package root
+  (ESM and CJS).
+- Test: `tests/rate-check-events-1392.test.mjs` (both entries).
+
 ## v2.53.0 — 2026-12-02 (draft; untagged)
 
 ### Added — Refi Radar bought at checkout with the plan (Platform KA prompt 2663, N-8)

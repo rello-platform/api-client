@@ -245,6 +245,44 @@ export type {
   SmsRegistrationChangedEvent,
 } from "./sms-setup.js";
 
+// Rate Check by Text → PFP (S-35 + S-37): rate_check.changed + rate_check.usage_changed (Nurture KA 1392)
+export {
+  rateCheckMonth,
+  rateCheckTaskState,
+  rateCheckSessionState,
+  rateCheckReason,
+  rateCheckPricingOutcome,
+  rateCheckOccupancy,
+  rateCheckProperty,
+  rateCheckScenario,
+  rateCheckThreadKind,
+  rateCheckThreadItem,
+  RATE_CHECK_THREAD_MAX,
+  rateCheckSnapshot,
+  rateCheckChangedEvent,
+  rateCheckChargeStatus,
+  rateCheckUsageCharge,
+  rateCheckUsageSnapshot,
+  rateCheckUsageChangedEvent,
+} from "./rate-check-events.js";
+export type {
+  RateCheckTaskState,
+  RateCheckSessionState,
+  RateCheckReason,
+  RateCheckPricingOutcome,
+  RateCheckOccupancy,
+  RateCheckProperty,
+  RateCheckScenario,
+  RateCheckThreadKind,
+  RateCheckThreadItem,
+  RateCheckSnapshot,
+  RateCheckChangedEvent,
+  RateCheckChargeStatus,
+  RateCheckUsageCharge,
+  RateCheckUsageSnapshot,
+  RateCheckUsageChangedEvent,
+} from "./rate-check-events.js";
+
 // PFP Gateway G-10R + G-EXTRAS (PKG-2): plan switch and add-on quantity
 export {
   PLAN_SWITCH_INTERVALS,
