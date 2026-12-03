@@ -488,6 +488,44 @@ export type {
   SmsRegistrationChangedEvent,
 } from "./types/index.js";
 
+// Rate Check by Text → PFP (S-35 + S-37): rate_check.changed + rate_check.usage_changed (Nurture KA 1392)
+export {
+  rateCheckMonth,
+  rateCheckTaskState,
+  rateCheckSessionState,
+  rateCheckReason,
+  rateCheckPricingOutcome,
+  rateCheckOccupancy,
+  rateCheckProperty,
+  rateCheckScenario,
+  rateCheckThreadKind,
+  rateCheckThreadItem,
+  RATE_CHECK_THREAD_MAX,
+  rateCheckSnapshot,
+  rateCheckChangedEvent,
+  rateCheckChargeStatus,
+  rateCheckUsageCharge,
+  rateCheckUsageSnapshot,
+  rateCheckUsageChangedEvent,
+} from "./types/index.js";
+export type {
+  RateCheckTaskState,
+  RateCheckSessionState,
+  RateCheckReason,
+  RateCheckPricingOutcome,
+  RateCheckOccupancy,
+  RateCheckProperty,
+  RateCheckScenario,
+  RateCheckThreadKind,
+  RateCheckThreadItem,
+  RateCheckSnapshot,
+  RateCheckChangedEvent,
+  RateCheckChargeStatus,
+  RateCheckUsageCharge,
+  RateCheckUsageSnapshot,
+  RateCheckUsageChangedEvent,
+} from "./types/index.js";
+
 
 // Implicit-apiKey telemetry — lets a process be ASKED how many construction
 // sites still rely on the RELLO_API_KEY fallback, rather than tailing a log a
