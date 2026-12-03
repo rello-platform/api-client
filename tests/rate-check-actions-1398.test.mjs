@@ -55,3 +55,15 @@ test("refusals", () => {
   bad(api.rateCheckActionErrorSchema, { error: "task_closed" });
   bad(api.rateCheckActionErrorSchema, { error: "nope" });
 });
+
+test("N8-273 (R-1118): relloUserId has no length cap (§5a, §7): a 65-character id parses in all three requests; empty is still refused", () => {
+  const long = "u".repeat(65);
+  ok(api.rateCheckReplyRequestSchema, { relloUserId: long, words: "hi" });
+  ok(api.rateCheckReleaseRequestSchema, { relloUserId: long });
+  ok(api.rateCheckAgentNameRequestSchema, { relloUserId: long, firstName: "Jane", lastName: "Ortiz" });
+  for (const id of ["", "   "]) {
+    bad(api.rateCheckReplyRequestSchema, { relloUserId: id, words: "hi" });
+    bad(api.rateCheckReleaseRequestSchema, { relloUserId: id });
+    bad(api.rateCheckAgentNameRequestSchema, { relloUserId: id, firstName: "Jane", lastName: "Ortiz" });
+  }
+});

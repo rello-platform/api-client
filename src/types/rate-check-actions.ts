@@ -47,7 +47,7 @@ export const RATE_CHECK_AGENT_NAME_MAX = 100;
 /** One click's idempotency key, trimmed, 8–128 characters. */
 export const rateCheckActionIdempotencyKeySchema = z.string().trim().min(8).max(128);
 
-const relloUserId = z.string().trim().min(1).max(64);
+const relloUserId = z.string().trim().min(1);
 const name = z.string().trim().min(1).max(RATE_CHECK_AGENT_NAME_MAX);
 
 /** POST …/reply body (strict). `words` go to the agent verbatim; Rello refuses words that are only "RELEASE". */
