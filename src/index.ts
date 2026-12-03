@@ -570,3 +570,31 @@ export type {
   PublicCheckoutRequest,
   PublicCheckoutPricingAddOn,
 } from "./types/index.js";
+
+// Rate Check by Text M-2: PathfinderPro's handle actions on Rello (Nurture KA 1394/1398, R-1107; contract §5a)
+export {
+  RATE_CHECK_ACTION_IDEMPOTENCY_HEADER,
+  RATE_CHECK_ACTION_REPLAYED_HEADER,
+  RATE_CHECK_REPLY_WORDS_MAX,
+  RATE_CHECK_AGENT_NAME_MAX,
+  rateCheckActionIdempotencyKeySchema,
+  rateCheckReplyRequestSchema,
+  rateCheckReleaseRequestSchema,
+  rateCheckAgentNameRequestSchema,
+  rateCheckTaskStateSchema,
+  rateCheckDeliverySchema,
+  rateCheckDeliveryReasonSchema,
+  rateCheckReplyAnswerSchema,
+  rateCheckReleaseAnswerSchema,
+  rateCheckAgentNameAnswerSchema,
+  rateCheckActionErrorSchema,
+} from "./types/rate-check-actions.js";
+export type {
+  RateCheckReplyRequest,
+  RateCheckReleaseRequest,
+  RateCheckAgentNameRequest,
+  RateCheckReplyAnswer,
+  RateCheckReleaseAnswer,
+  RateCheckAgentNameAnswer,
+  RateCheckActionError,
+} from "./types/rate-check-actions.js";

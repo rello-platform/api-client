@@ -4,8 +4,8 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __export = (target, all) => {
-  for (var name in all)
-    __defProp(target, name, { get: all[name], enumerable: true });
+  for (var name2 in all)
+    __defProp(target, name2, { get: all[name2], enumerable: true });
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -62,6 +62,10 @@ __export(index_exports, {
   PUBLIC_CHECKOUT_CYR_QUANTITY: () => PUBLIC_CHECKOUT_CYR_QUANTITY,
   PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY: () => PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY,
   PlanSwitchApiError: () => PlanSwitchApiError,
+  RATE_CHECK_ACTION_IDEMPOTENCY_HEADER: () => RATE_CHECK_ACTION_IDEMPOTENCY_HEADER,
+  RATE_CHECK_ACTION_REPLAYED_HEADER: () => RATE_CHECK_ACTION_REPLAYED_HEADER,
+  RATE_CHECK_AGENT_NAME_MAX: () => RATE_CHECK_AGENT_NAME_MAX,
+  RATE_CHECK_REPLY_WORDS_MAX: () => RATE_CHECK_REPLY_WORDS_MAX,
   RATE_CHECK_THREAD_MAX: () => RATE_CHECK_THREAD_MAX,
   ROSTER_ERROR_CODES: () => ROSTER_ERROR_CODES,
   RelloAuthError: () => RelloAuthError,
@@ -173,17 +177,28 @@ __export(index_exports, {
   publicCheckoutPricingAddOnSchema: () => publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema: () => publicCheckoutRequestSchema,
   quoteVersion: () => quoteVersion,
+  rateCheckActionErrorSchema: () => rateCheckActionErrorSchema,
+  rateCheckActionIdempotencyKeySchema: () => rateCheckActionIdempotencyKeySchema,
+  rateCheckAgentNameAnswerSchema: () => rateCheckAgentNameAnswerSchema,
+  rateCheckAgentNameRequestSchema: () => rateCheckAgentNameRequestSchema,
   rateCheckChangedEvent: () => rateCheckChangedEvent,
   rateCheckChargeStatus: () => rateCheckChargeStatus,
+  rateCheckDeliveryReasonSchema: () => rateCheckDeliveryReasonSchema,
+  rateCheckDeliverySchema: () => rateCheckDeliverySchema,
   rateCheckMonth: () => rateCheckMonth,
   rateCheckOccupancy: () => rateCheckOccupancy,
   rateCheckPricingOutcome: () => rateCheckPricingOutcome,
   rateCheckProperty: () => rateCheckProperty,
   rateCheckReason: () => rateCheckReason,
+  rateCheckReleaseAnswerSchema: () => rateCheckReleaseAnswerSchema,
+  rateCheckReleaseRequestSchema: () => rateCheckReleaseRequestSchema,
+  rateCheckReplyAnswerSchema: () => rateCheckReplyAnswerSchema,
+  rateCheckReplyRequestSchema: () => rateCheckReplyRequestSchema,
   rateCheckScenario: () => rateCheckScenario,
   rateCheckSessionState: () => rateCheckSessionState,
   rateCheckSnapshot: () => rateCheckSnapshot,
   rateCheckTaskState: () => rateCheckTaskState,
+  rateCheckTaskStateSchema: () => rateCheckTaskStateSchema,
   rateCheckThreadItem: () => rateCheckThreadItem,
   rateCheckThreadKind: () => rateCheckThreadKind,
   rateCheckUsageChangedEvent: () => rateCheckUsageChangedEvent,
@@ -2949,8 +2964,8 @@ function parseAgentPayload(body) {
 
 // src/types/roster.ts
 var import_zod5 = require("zod");
-var rosterIdField = (name) => import_zod5.z.string({ error: `${name} is required and must be a string` }).trim().min(1, `${name} is required`).max(128, `${name} is too long`);
-var rosterNameField = (name) => import_zod5.z.string({ error: `${name} is required and must be a string` }).trim().min(1, `${name} is required`).max(100, `${name} is too long`);
+var rosterIdField = (name2) => import_zod5.z.string({ error: `${name2} is required and must be a string` }).trim().min(1, `${name2} is required`).max(128, `${name2} is too long`);
+var rosterNameField = (name2) => import_zod5.z.string({ error: `${name2} is required and must be a string` }).trim().min(1, `${name2} is required`).max(100, `${name2} is too long`);
 var rosterEmailField = import_zod5.z.string({ error: "email is required and must be a string" }).trim().toLowerCase().max(254, "email is too long").pipe(import_zod5.z.email("email is not a valid address"));
 var rosterRequestIdField = import_zod5.z.string({ error: "requestId is required and must be a string" }).trim().min(8, "requestId must be 8 to 200 characters").max(200, "requestId must be 8 to 200 characters");
 var loginlessAgentCreateRequestSchema = import_zod5.z.object({
@@ -3712,6 +3727,51 @@ var publicCheckoutPricingAddOnSchema = import_zod10.z.object({
   maxQuantity: import_zod10.z.number().int().nonnegative().nullable()
 });
 
+// src/types/rate-check-actions.ts
+var import_zod11 = require("zod");
+var RATE_CHECK_ACTION_IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+var RATE_CHECK_ACTION_REPLAYED_HEADER = "Idempotent-Replayed";
+var RATE_CHECK_REPLY_WORDS_MAX = 1600;
+var RATE_CHECK_AGENT_NAME_MAX = 100;
+var rateCheckActionIdempotencyKeySchema = import_zod11.z.string().trim().min(8).max(128);
+var relloUserId = import_zod11.z.string().trim().min(1);
+var name = import_zod11.z.string().trim().min(1).max(RATE_CHECK_AGENT_NAME_MAX);
+var rateCheckReplyRequestSchema = import_zod11.z.object({ relloUserId, words: import_zod11.z.string().trim().min(1).max(RATE_CHECK_REPLY_WORDS_MAX) }).strict();
+var rateCheckReleaseRequestSchema = import_zod11.z.object({ relloUserId }).strict();
+var rateCheckAgentNameRequestSchema = import_zod11.z.object({ relloUserId, firstName: name, lastName: name }).strict();
+var rateCheckTaskStateSchema = import_zod11.z.enum(["OPEN", "ACKNOWLEDGED", "WAITING_ON_AGENT", "ANSWERED", "CLOSED"]);
+var rateCheckDeliverySchema = import_zod11.z.enum(["sent", "pending", "refused", "unknown"]);
+var rateCheckDeliveryReasonSchema = import_zod11.z.enum(["realtor_opted_out", "number_not_officers"]).nullable();
+var rateCheckReplyAnswerSchema = import_zod11.z.object({
+  workItemId: import_zod11.z.string(),
+  sessionId: import_zod11.z.string(),
+  code: import_zod11.z.number().int().nullable(),
+  outcome: import_zod11.z.literal("relayed"),
+  delivery: rateCheckDeliverySchema,
+  deliveryReason: rateCheckDeliveryReasonSchema,
+  taskState: rateCheckTaskStateSchema
+}).strict();
+var rateCheckReleaseAnswerSchema = import_zod11.z.object({
+  workItemId: import_zod11.z.string(),
+  sessionId: import_zod11.z.string(),
+  code: import_zod11.z.number().int().nullable(),
+  outcome: import_zod11.z.literal("released"),
+  taskState: import_zod11.z.literal("CLOSED")
+}).strict();
+var rateCheckAgentNameAnswerSchema = import_zod11.z.object({
+  workItemId: import_zod11.z.string(),
+  sessionId: import_zod11.z.string(),
+  realtorProspectIds: import_zod11.z.array(import_zod11.z.string()).min(1),
+  agentName: import_zod11.z.string().nullable()
+}).strict();
+var rateCheckActionErrorSchema = import_zod11.z.union([
+  import_zod11.z.object({ error: import_zod11.z.literal("invalid_field"), field: import_zod11.z.string(), message: import_zod11.z.string() }).strict(),
+  import_zod11.z.object({ error: import_zod11.z.literal("work_item_not_found") }).strict(),
+  import_zod11.z.object({ error: import_zod11.z.literal("task_closed"), taskState: import_zod11.z.literal("CLOSED") }).strict(),
+  import_zod11.z.object({ error: import_zod11.z.literal("idempotency_key_conflict") }).strict(),
+  import_zod11.z.object({ error: import_zod11.z.literal("internal"), requestId: import_zod11.z.string() }).strict()
+]);
+
 // src/index.ts
 function createRelloClient(config) {
   return new RelloClient(config);
@@ -3763,6 +3823,10 @@ function createServiceClient(config) {
   PUBLIC_CHECKOUT_CYR_QUANTITY,
   PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY,
   PlanSwitchApiError,
+  RATE_CHECK_ACTION_IDEMPOTENCY_HEADER,
+  RATE_CHECK_ACTION_REPLAYED_HEADER,
+  RATE_CHECK_AGENT_NAME_MAX,
+  RATE_CHECK_REPLY_WORDS_MAX,
   RATE_CHECK_THREAD_MAX,
   ROSTER_ERROR_CODES,
   RelloAuthError,
@@ -3874,17 +3938,28 @@ function createServiceClient(config) {
   publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema,
   quoteVersion,
+  rateCheckActionErrorSchema,
+  rateCheckActionIdempotencyKeySchema,
+  rateCheckAgentNameAnswerSchema,
+  rateCheckAgentNameRequestSchema,
   rateCheckChangedEvent,
   rateCheckChargeStatus,
+  rateCheckDeliveryReasonSchema,
+  rateCheckDeliverySchema,
   rateCheckMonth,
   rateCheckOccupancy,
   rateCheckPricingOutcome,
   rateCheckProperty,
   rateCheckReason,
+  rateCheckReleaseAnswerSchema,
+  rateCheckReleaseRequestSchema,
+  rateCheckReplyAnswerSchema,
+  rateCheckReplyRequestSchema,
   rateCheckScenario,
   rateCheckSessionState,
   rateCheckSnapshot,
   rateCheckTaskState,
+  rateCheckTaskStateSchema,
   rateCheckThreadItem,
   rateCheckThreadKind,
   rateCheckUsageChangedEvent,

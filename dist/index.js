@@ -2721,8 +2721,8 @@ function parseAgentPayload(body) {
 
 // src/types/roster.ts
 import { z as z5 } from "zod";
-var rosterIdField = (name) => z5.string({ error: `${name} is required and must be a string` }).trim().min(1, `${name} is required`).max(128, `${name} is too long`);
-var rosterNameField = (name) => z5.string({ error: `${name} is required and must be a string` }).trim().min(1, `${name} is required`).max(100, `${name} is too long`);
+var rosterIdField = (name2) => z5.string({ error: `${name2} is required and must be a string` }).trim().min(1, `${name2} is required`).max(128, `${name2} is too long`);
+var rosterNameField = (name2) => z5.string({ error: `${name2} is required and must be a string` }).trim().min(1, `${name2} is required`).max(100, `${name2} is too long`);
 var rosterEmailField = z5.string({ error: "email is required and must be a string" }).trim().toLowerCase().max(254, "email is too long").pipe(z5.email("email is not a valid address"));
 var rosterRequestIdField = z5.string({ error: "requestId is required and must be a string" }).trim().min(8, "requestId must be 8 to 200 characters").max(200, "requestId must be 8 to 200 characters");
 var loginlessAgentCreateRequestSchema = z5.object({
@@ -3484,6 +3484,51 @@ var publicCheckoutPricingAddOnSchema = z10.object({
   maxQuantity: z10.number().int().nonnegative().nullable()
 });
 
+// src/types/rate-check-actions.ts
+import { z as z11 } from "zod";
+var RATE_CHECK_ACTION_IDEMPOTENCY_HEADER = "X-Idempotency-Key";
+var RATE_CHECK_ACTION_REPLAYED_HEADER = "Idempotent-Replayed";
+var RATE_CHECK_REPLY_WORDS_MAX = 1600;
+var RATE_CHECK_AGENT_NAME_MAX = 100;
+var rateCheckActionIdempotencyKeySchema = z11.string().trim().min(8).max(128);
+var relloUserId = z11.string().trim().min(1);
+var name = z11.string().trim().min(1).max(RATE_CHECK_AGENT_NAME_MAX);
+var rateCheckReplyRequestSchema = z11.object({ relloUserId, words: z11.string().trim().min(1).max(RATE_CHECK_REPLY_WORDS_MAX) }).strict();
+var rateCheckReleaseRequestSchema = z11.object({ relloUserId }).strict();
+var rateCheckAgentNameRequestSchema = z11.object({ relloUserId, firstName: name, lastName: name }).strict();
+var rateCheckTaskStateSchema = z11.enum(["OPEN", "ACKNOWLEDGED", "WAITING_ON_AGENT", "ANSWERED", "CLOSED"]);
+var rateCheckDeliverySchema = z11.enum(["sent", "pending", "refused", "unknown"]);
+var rateCheckDeliveryReasonSchema = z11.enum(["realtor_opted_out", "number_not_officers"]).nullable();
+var rateCheckReplyAnswerSchema = z11.object({
+  workItemId: z11.string(),
+  sessionId: z11.string(),
+  code: z11.number().int().nullable(),
+  outcome: z11.literal("relayed"),
+  delivery: rateCheckDeliverySchema,
+  deliveryReason: rateCheckDeliveryReasonSchema,
+  taskState: rateCheckTaskStateSchema
+}).strict();
+var rateCheckReleaseAnswerSchema = z11.object({
+  workItemId: z11.string(),
+  sessionId: z11.string(),
+  code: z11.number().int().nullable(),
+  outcome: z11.literal("released"),
+  taskState: z11.literal("CLOSED")
+}).strict();
+var rateCheckAgentNameAnswerSchema = z11.object({
+  workItemId: z11.string(),
+  sessionId: z11.string(),
+  realtorProspectIds: z11.array(z11.string()).min(1),
+  agentName: z11.string().nullable()
+}).strict();
+var rateCheckActionErrorSchema = z11.union([
+  z11.object({ error: z11.literal("invalid_field"), field: z11.string(), message: z11.string() }).strict(),
+  z11.object({ error: z11.literal("work_item_not_found") }).strict(),
+  z11.object({ error: z11.literal("task_closed"), taskState: z11.literal("CLOSED") }).strict(),
+  z11.object({ error: z11.literal("idempotency_key_conflict") }).strict(),
+  z11.object({ error: z11.literal("internal"), requestId: z11.string() }).strict()
+]);
+
 // src/index.ts
 function createRelloClient(config) {
   return new RelloClient(config);
@@ -3534,6 +3579,10 @@ export {
   PUBLIC_CHECKOUT_CYR_QUANTITY,
   PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY,
   PlanSwitchApiError,
+  RATE_CHECK_ACTION_IDEMPOTENCY_HEADER,
+  RATE_CHECK_ACTION_REPLAYED_HEADER,
+  RATE_CHECK_AGENT_NAME_MAX,
+  RATE_CHECK_REPLY_WORDS_MAX,
   RATE_CHECK_THREAD_MAX,
   ROSTER_ERROR_CODES,
   RelloAuthError,
@@ -3645,17 +3694,28 @@ export {
   publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema,
   quoteVersion,
+  rateCheckActionErrorSchema,
+  rateCheckActionIdempotencyKeySchema,
+  rateCheckAgentNameAnswerSchema,
+  rateCheckAgentNameRequestSchema,
   rateCheckChangedEvent,
   rateCheckChargeStatus,
+  rateCheckDeliveryReasonSchema,
+  rateCheckDeliverySchema,
   rateCheckMonth,
   rateCheckOccupancy,
   rateCheckPricingOutcome,
   rateCheckProperty,
   rateCheckReason,
+  rateCheckReleaseAnswerSchema,
+  rateCheckReleaseRequestSchema,
+  rateCheckReplyAnswerSchema,
+  rateCheckReplyRequestSchema,
   rateCheckScenario,
   rateCheckSessionState,
   rateCheckSnapshot,
   rateCheckTaskState,
+  rateCheckTaskStateSchema,
   rateCheckThreadItem,
   rateCheckThreadKind,
   rateCheckUsageChangedEvent,
