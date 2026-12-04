@@ -6,6 +6,27 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.56.0 — 2026-12-04
+
+### Added — `trialSource` on the Check Your Rate record, and the two Unit B plan-switch refusals (Platform KA 2852, PFP Gateway ask 2026-12-04 13:02Z)
+
+The package side of Rello #2889 (CYR alone Unit B), for PathfinderPro's S-41 unit 4. Additive: no existing field, schema,
+type or pinned list changes.
+
+- `tenantCyrStateSchema` keeps `trialSource: "addon" | "plan" | null`, optional on read, instead of stripping it. That
+  one schema is the package's mirror of `billing.addon_changed`, the `cyr` of `GET /api/v1/billing/plan-grants`, and
+  the enable push's `cyr` and `addOns`. A Rello that does not send it yet still parses, and the key stays absent
+  (never defaulted to null); a value other than `addon`, `plan` or null is refused.
+- `addOnNotUsableOnPlanErrorSchema` (`409 addon_not_usable_on_plan`, `{ error, message, addOn, needs }`) and
+  `planTrialActiveErrorSchema` (`409 plan_trial_active`, `{ error, message }`), with guards
+  `isAddOnNotUsableOnPlanError` and `isPlanTrialActiveError`, the code list `PLAN_SWITCH_UNIT_B_ERROR_CODES`, the types
+  `AddOnNotUsableOnPlanError`, `PlanTrialActiveError`, `PlanSwitchUnitBErrorCode`, and both added to `PlanSwitchError`.
+  Both schemas keep extra fields and require every named field as a non-empty string. They sit ahead of the open
+  branch in `planSwitchErrorSchema`, which stays: a malformed body of either code, and any future code, still parses as
+  an open refusal. `PLAN_SWITCH_ERROR_CODES` and `PLAN_SWITCH_DEDICATED_ERROR_CODES` are unchanged (existing tests pin
+  both).
+- Test: `tests/unit-b-codes-trial-source-2852.test.mjs`.
+
 ## v2.54.0 — 2026-12-03
 
 ### Added — Rate Check by Text → PFP: `rate_check.changed` and `rate_check.usage_changed` (Nurture KA prompt 1392, R-1103)
