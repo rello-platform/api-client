@@ -6,6 +6,16 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.59.0 — 2026-12-04
+
+### Changed (additive) — the roster's login add-on key is the plan's own: Team's, Check Your Rate Team's, or null (Platform KA 2892, PFP Gateway ask 2026-12-04 19:48Z)
+
+For Check Your Rate Team (Platform KA 2886: $249 for 5 loan officers, $39 for each after 5, its own extra-login add-on `pfp-extra-cyr-login`). Every body v2.58.0 accepted still parses.
+
+- `TeamLoginRosterResponse.addOnCatalogKey` and `LoginQuantityNeeded.addOnCatalogKey` (and their schemas `teamLoginRosterResponseSchema`, `loginQuantityNeededSchema`) widen from the literal `"pfp-extra-team-login"` to `TeamLoginAddOnCatalogKey | null`: Team → `"pfp-extra-team-login"`, Check Your Rate Team → `"pfp-extra-cyr-login"`, a plan that sells no extra login (one login, such as Check Your Rate $99 or Pro: its next login is a change of plan) → `null`. The field stays required; any other string is still refused.
+- New exports: `TEAM_LOGIN_ADD_ON_CATALOG_KEYS`, `teamLoginAddOnCatalogKeySchema`, type `TeamLoginAddOnCatalogKey`.
+- A reader that compared the field to `"pfp-extra-team-login"` must now accept the other key and null before Rello sends them (Rello sends them from the PR that pins v2.59.0).
+
 ## v2.58.0 — 2026-12-04
 
 ### Added — Rate Check by text's monthly terms on the setup fee GET, opt-in (Platform KA 2891, PFP Gateway S-37)

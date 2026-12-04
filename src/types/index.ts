@@ -179,6 +179,8 @@ export {
   signatureQuantityNeededSchema,
   alreadyMemberSchema,
   loginQuantityNeededSchema,
+  TEAM_LOGIN_ADD_ON_CATALOG_KEYS,
+  teamLoginAddOnCatalogKeySchema,
 } from "./roster.js";
 export type {
   LoginlessAgentCreateRequest,
@@ -200,6 +202,7 @@ export type {
   AlreadyMember,
   LoginQuantityNeeded,
   RosterErrorParsed,
+  TeamLoginAddOnCatalogKey,
 } from "./roster.js";
 
 // PFP Gateway G-SETUP + G-A2P (setup charge, texting registration)
