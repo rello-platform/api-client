@@ -2937,7 +2937,16 @@ var chargeConflict = z6.strictObject({
   error: z6.enum(["registration_rejected", "refund_in_progress", "business_suspended", "business_suspension_final"]),
   envelope: setupChargeEnvelope.nullable()
 });
-var feeSlugQuery = z6.strictObject({ feeSlug: smsSetupSlug });
+var feeSlugQuery = z6.strictObject({
+  feeSlug: smsSetupSlug,
+  /**
+   * v2.58.0 (Platform KA 2891): `include=usage_terms` asks for Rate Check by text's monthly terms beside the quote (the
+   * answer is then `rateCheckTextFeeQuote`). Opt-in because PFP parses the plain 200 with the strict `oneTimeFeeQuote`:
+   * an extra key it did not ask for would make that read unusable. A Rello older than v2.58.0 refuses the key with
+   * 400 invalid_field (field "include"); the caller then asks again without it.
+   */
+  include: z6.literal("usage_terms").optional()
+});
 var oneTimeFeeQuote = z6.strictObject({
   feeSlug: smsSetupSlug,
   label: z6.string().min(1).max(120),
@@ -2945,6 +2954,10 @@ var oneTimeFeeQuote = z6.strictObject({
   currency: z6.string().regex(/^[a-z]{3}$/),
   isActive: z6.boolean(),
   quoteVersion
+});
+var rateCheckTextFeeQuote = oneTimeFeeQuote.extend({
+  freeAllowance: z6.number().int().positive().optional(),
+  overagePriceCents: z6.number().int().positive().nullable().optional()
 });
 var feeChangedConflict = z6.strictObject({ error: z6.literal("fee_changed"), quote: oneTimeFeeQuote });
 var feeNotFound = z6.strictObject({ error: z6.literal("fee_not_found") });
@@ -3760,6 +3773,7 @@ export {
   rateCheckSnapshot,
   rateCheckTaskState,
   rateCheckTaskStateSchema,
+  rateCheckTextFeeQuote,
   rateCheckThreadItem,
   rateCheckThreadKind,
   rateCheckUsageChangedEvent,

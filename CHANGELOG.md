@@ -6,6 +6,16 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.58.0 — 2026-12-04
+
+### Added — Rate Check by text's monthly terms on the setup fee GET, opt-in (Platform KA 2891, PFP Gateway S-37)
+
+An officer with no usage row yet (every officer at setup) saw "100 free" with no price: PFP learns the overage price only from `rate_check.usage_changed` rows. Additive: no existing field, schema, type or pinned shape changes.
+
+- `feeSlugQuery` gains an optional `include` (`"usage_terms"` only). Another value, or any other key, is still refused (the schema stays strict).
+- New `rateCheckTextFeeQuote` (+ type `RateCheckTextFeeQuote`): `oneTimeFeeQuote` plus two optional keys. `freeAllowance` (an integer above zero; today 100) and `overagePriceCents` (an integer above zero, the active `rate-check-text-overage` fee row read live; `null` = that row is missing or inactive, the same contract as `rate_check.usage_changed`). ABSENT = unknown (an older Rello, or a read that failed): never defaulted.
+- Why opt-in: PFP parses the fee GET's 200 with the strict `oneTimeFeeQuote`, so a key it did not ask for would make its fee read "unusable, try again". `oneTimeFeeQuote` is unchanged and still refuses both keys; the 409 `fee_changed` quote is unchanged. A Rello older than v2.58.0 answers `include` with 400 `invalid_field` (field `include`); the caller asks again without it.
+
 ## v2.57.0 — 2026-12-04
 
 ### Added — `interval`, `amountCents` and `currency` on the Check Your Rate record, for the plan trial's reminder (Platform KA 2888, PFP Gateway ask 2026-12-04 18:55Z)

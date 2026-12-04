@@ -117,7 +117,16 @@ export type ChargeConflict = z.infer<typeof chargeConflict>;
  * GET /api/provisioning/setup-charge/fee?feeSlug=… query. The tenant comes from
  * the ApiKey row, never a parameter. Missing or malformed → 400 field "feeSlug".
  */
-export const feeSlugQuery = z.strictObject({ feeSlug: smsSetupSlug });
+export const feeSlugQuery = z.strictObject({
+  feeSlug: smsSetupSlug,
+  /**
+   * v2.58.0 (Platform KA 2891): `include=usage_terms` asks for Rate Check by text's monthly terms beside the quote (the
+   * answer is then `rateCheckTextFeeQuote`). Opt-in because PFP parses the plain 200 with the strict `oneTimeFeeQuote`:
+   * an extra key it did not ask for would make that read unusable. A Rello older than v2.58.0 refuses the key with
+   * 400 invalid_field (field "include"); the caller then asks again without it.
+   */
+  include: z.literal("usage_terms").optional(),
+});
 export type FeeSlugQuery = z.infer<typeof feeSlugQuery>;
 
 /**
@@ -134,6 +143,23 @@ export const oneTimeFeeQuote = z.strictObject({
   quoteVersion,
 });
 export type OneTimeFeeQuote = z.infer<typeof oneTimeFeeQuote>;
+
+/**
+ * v2.58.0 (Platform KA 2891, PFP Gateway S-37): 200 of the fee GET when the caller sent `include=usage_terms` for a
+ * Rate Check by text setup fee. The quote byte for byte, plus the tenant-level terms an officer with no usage row yet
+ * needs ("100 free, then 25 cents each"):
+ *   freeAllowance     the monthly free count (100). ABSENT = an older Rello, or its terms could not be read: unknown,
+ *                     never defaulted.
+ *   overagePriceCents the active `rate-check-text-overage` fee row's price, read live (an integer above zero). null =
+ *                     that row is missing or inactive (the same contract as `rate_check.usage_changed`). ABSENT =
+ *                     unknown (an older Rello, or the fee read failed; Rello logs it and leaves both keys off).
+ * `oneTimeFeeQuote` is unchanged and still refuses both keys.
+ */
+export const rateCheckTextFeeQuote = oneTimeFeeQuote.extend({
+  freeAllowance: z.number().int().positive().optional(),
+  overagePriceCents: z.number().int().positive().nullable().optional(),
+});
+export type RateCheckTextFeeQuote = z.infer<typeof rateCheckTextFeeQuote>;
 
 /**
  * H-173: 409 on POST setup-charge when the body's quoteVersion is not the fee
