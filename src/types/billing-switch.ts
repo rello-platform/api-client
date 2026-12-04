@@ -332,6 +332,8 @@ export type PlanSwitchError =
   | PreviewStaleError
   | { error: "switch_in_progress"; operationId: string }
   | MembersExceedTargetError
+  | AddOnNotUsableOnPlanError
+  | PlanTrialActiveError
   | { error: Exclude<PlanSwitchErrorCode, "preview_stale" | "switch_in_progress" | "members_exceed_target">; message?: string };
 
 // ─── Plan-switch answer schemas (v2.37.0, PFP O-6) ──────────────────────────
@@ -473,6 +475,42 @@ export const planSwitchOtherErrorSchema = z
 export type PlanSwitchOtherError = z.infer<typeof planSwitchOtherErrorSchema>;
 
 /**
+ * The two Unit B refusals (v2.56.0, CYR-alone Unit B, Platform KA 2835/2852). Rello sends each as a 409 on the switch
+ * preview and on the switch itself, with nothing changed (Rello src/lib/billing/switch/plan.ts: ADDON_NOT_USABLE_ON_PLAN,
+ * PLAN_TRIAL_ACTIVE, addOnNotUsableRefusal).
+ */
+export const PLAN_SWITCH_UNIT_B_ERROR_CODES = ["addon_not_usable_on_plan", "plan_trial_active"] as const;
+export type PlanSwitchUnitBErrorCode = (typeof PLAN_SWITCH_UNIT_B_ERROR_CODES)[number];
+
+/**
+ * `409 addon_not_usable_on_plan`: the account holds an add-on the target plan cannot use. `addOn` is the add-on's
+ * catalog key and `needs` what the target plan lacks, both in Rello's words for a person; `message` is the sentence to
+ * show. Extra fields are kept, so a field Rello adds later is not lost. A body missing any of the four does not parse
+ * here: it still parses through the open branch of {@link planSwitchErrorSchema}.
+ */
+export const addOnNotUsableOnPlanErrorSchema = z
+  .object({
+    error: z.literal("addon_not_usable_on_plan"),
+    message: z.string().min(1),
+    addOn: z.string().min(1),
+    needs: z.string().min(1),
+  })
+  .loose();
+export type AddOnNotUsableOnPlanError = z.infer<typeof addOnNotUsableOnPlanErrorSchema>;
+
+/**
+ * `409 plan_trial_active`: the plan subscription is trialing, so it cannot be switched until the trial ends or is
+ * canceled. `message` is the sentence to show. Extra fields are kept.
+ */
+export const planTrialActiveErrorSchema = z
+  .object({
+    error: z.literal("plan_trial_active"),
+    message: z.string().min(1),
+  })
+  .loose();
+export type PlanTrialActiveError = z.infer<typeof planTrialActiveErrorSchema>;
+
+/**
  * Every plan-switch refusal. A body naming `members_exceed_target`,
  * `preview_stale` or `switch_in_progress` parses only through that code's own
  * schema, so a malformed one (missing or negative counts, a non-string reason,
@@ -483,11 +521,23 @@ export const planSwitchErrorSchema = z.union([
   membersExceedTargetErrorSchema,
   previewStaleErrorSchema,
   switchInProgressErrorSchema,
+  addOnNotUsableOnPlanErrorSchema,
+  planTrialActiveErrorSchema,
   planSwitchOtherErrorSchema,
 ]);
 
 export function isMembersExceedTargetError(e: unknown): e is MembersExceedTargetError {
   return membersExceedTargetErrorSchema.safeParse(e).success;
+}
+
+/** True for the exact `409 addon_not_usable_on_plan` body (all four fields); a malformed one is false. */
+export function isAddOnNotUsableOnPlanError(e: unknown): e is AddOnNotUsableOnPlanError {
+  return addOnNotUsableOnPlanErrorSchema.safeParse(e).success;
+}
+
+/** True for the exact `409 plan_trial_active` body; a malformed one is false. */
+export function isPlanTrialActiveError(e: unknown): e is PlanTrialActiveError {
+  return planTrialActiveErrorSchema.safeParse(e).success;
 }
 
 // ─── Add-on quantity (R1's PATCH, generalized by X1) ────────────────────────

@@ -52,6 +52,7 @@ __export(index_exports, {
   PLAN_SWITCH_INTERVALS: () => PLAN_SWITCH_INTERVALS,
   PLAN_SWITCH_KEEP_ADDONS: () => PLAN_SWITCH_KEEP_ADDONS,
   PLAN_SWITCH_PROMOTION_CODE_MAX_LENGTH: () => PLAN_SWITCH_PROMOTION_CODE_MAX_LENGTH,
+  PLAN_SWITCH_UNIT_B_ERROR_CODES: () => PLAN_SWITCH_UNIT_B_ERROR_CODES,
   PLAN_TRIAL_START_ERROR_CODES: () => PLAN_TRIAL_START_ERROR_CODES,
   PREVIEW_STALE_REASONS: () => PREVIEW_STALE_REASONS,
   PROPERTY_AUTOFILL_FIELD_KEYS: () => PROPERTY_AUTOFILL_FIELD_KEYS,
@@ -89,6 +90,7 @@ __export(index_exports, {
   addOnChargeOnceRequestIdSchema: () => addOnChargeOnceRequestIdSchema,
   addOnChargeOnceRequestSchema: () => addOnChargeOnceRequestSchema,
   addOnChargeOnceUnknownSchema: () => addOnChargeOnceUnknownSchema,
+  addOnNotUsableOnPlanErrorSchema: () => addOnNotUsableOnPlanErrorSchema,
   addOnOneTimePriceSchema: () => addOnOneTimePriceSchema,
   addOnQuantityErrorSchema: () => addOnQuantityErrorSchema,
   addOnQuantityOtherErrorSchema: () => addOnQuantityOtherErrorSchema,
@@ -136,11 +138,13 @@ __export(index_exports, {
   getRelloBaseUrl: () => getRelloBaseUrl,
   hasPropertyEngineCredentials: () => hasPropertyEngineCredentials,
   internalError: () => internalError,
+  isAddOnNotUsableOnPlanError: () => isAddOnNotUsableOnPlanError,
   isExtraMlosExceedQuantityError: () => isExtraMlosExceedQuantityError,
   isInAnchorWindow: () => isInAnchorWindow,
   isMembersExceedQuantityError: () => isMembersExceedQuantityError,
   isMembersExceedTargetError: () => isMembersExceedTargetError,
   isPlanClass: () => isPlanClass,
+  isPlanTrialActiveError: () => isPlanTrialActiveError,
   isRosterErrorCode: () => isRosterErrorCode,
   loginQuantityNeededSchema: () => loginQuantityNeededSchema,
   loginlessAgentCreateRequestSchema: () => loginlessAgentCreateRequestSchema,
@@ -166,6 +170,7 @@ __export(index_exports, {
   planSwitchRequestSchema: () => planSwitchRequestSchema,
   planSwitchResponseSchema: () => planSwitchResponseSchema,
   planSwitchStepSchema: () => planSwitchStepSchema,
+  planTrialActiveErrorSchema: () => planTrialActiveErrorSchema,
   planTrialStartErrorSchema: () => planTrialStartErrorSchema,
   planTrialStartRequestSchema: () => planTrialStartRequestSchema,
   planTrialStartResponseSchema: () => planTrialStartResponseSchema,
@@ -1283,14 +1288,33 @@ var planSwitchOtherErrorSchema = import_zod.z.object({
   error: import_zod.z.string().min(1).refine((code) => !DEDICATED_CODES.has(code), { message: "this code has its own schema" }),
   message: import_zod.z.string().optional()
 }).loose();
+var PLAN_SWITCH_UNIT_B_ERROR_CODES = ["addon_not_usable_on_plan", "plan_trial_active"];
+var addOnNotUsableOnPlanErrorSchema = import_zod.z.object({
+  error: import_zod.z.literal("addon_not_usable_on_plan"),
+  message: import_zod.z.string().min(1),
+  addOn: import_zod.z.string().min(1),
+  needs: import_zod.z.string().min(1)
+}).loose();
+var planTrialActiveErrorSchema = import_zod.z.object({
+  error: import_zod.z.literal("plan_trial_active"),
+  message: import_zod.z.string().min(1)
+}).loose();
 var planSwitchErrorSchema = import_zod.z.union([
   membersExceedTargetErrorSchema,
   previewStaleErrorSchema,
   switchInProgressErrorSchema,
+  addOnNotUsableOnPlanErrorSchema,
+  planTrialActiveErrorSchema,
   planSwitchOtherErrorSchema
 ]);
 function isMembersExceedTargetError(e) {
   return membersExceedTargetErrorSchema.safeParse(e).success;
+}
+function isAddOnNotUsableOnPlanError(e) {
+  return addOnNotUsableOnPlanErrorSchema.safeParse(e).success;
+}
+function isPlanTrialActiveError(e) {
+  return planTrialActiveErrorSchema.safeParse(e).success;
 }
 var ADDON_QUANTITY_IDEMPOTENCY_HEADER = "X-Idempotency-Key";
 var ADDON_QUANTITY_IDEMPOTENCY_KEY_LENGTH = Object.freeze({ min: 8, max: 128 });
@@ -2897,7 +2921,13 @@ var tenantCyrStateSchema = import_zod4.z.object({
   /** Display only; never used to decide serving. */
   source: import_zod4.z.enum(["addon", "plan", "both"]),
   /** plan_change = changed because of a plan switch; absent = any other change. A plain string, never an enum. */
-  cause: import_zod4.z.string().optional()
+  cause: import_zod4.z.string().optional(),
+  /**
+   * v2.56.0 (CYR-alone Unit B R5, Platform KA 2835/2852): whose trial the record shows. "addon" = the Check Your Rate
+   * add-on's own trial, "plan" = the plan's trial, null = no trial (Rello sends null unless status is TRIALING).
+   * ABSENT = an older Rello that does not send it: unknown, never defaulted to null.
+   */
+  trialSource: import_zod4.z.enum(["addon", "plan"]).nullable().optional()
 });
 var tenantDisablePayloadSchema = import_zod4.z.object({
   action: import_zod4.z.literal("disable"),
@@ -3813,6 +3843,7 @@ function createServiceClient(config) {
   PLAN_SWITCH_INTERVALS,
   PLAN_SWITCH_KEEP_ADDONS,
   PLAN_SWITCH_PROMOTION_CODE_MAX_LENGTH,
+  PLAN_SWITCH_UNIT_B_ERROR_CODES,
   PLAN_TRIAL_START_ERROR_CODES,
   PREVIEW_STALE_REASONS,
   PROPERTY_AUTOFILL_FIELD_KEYS,
@@ -3850,6 +3881,7 @@ function createServiceClient(config) {
   addOnChargeOnceRequestIdSchema,
   addOnChargeOnceRequestSchema,
   addOnChargeOnceUnknownSchema,
+  addOnNotUsableOnPlanErrorSchema,
   addOnOneTimePriceSchema,
   addOnQuantityErrorSchema,
   addOnQuantityOtherErrorSchema,
@@ -3897,11 +3929,13 @@ function createServiceClient(config) {
   getRelloBaseUrl,
   hasPropertyEngineCredentials,
   internalError,
+  isAddOnNotUsableOnPlanError,
   isExtraMlosExceedQuantityError,
   isInAnchorWindow,
   isMembersExceedQuantityError,
   isMembersExceedTargetError,
   isPlanClass,
+  isPlanTrialActiveError,
   isRosterErrorCode,
   loginQuantityNeededSchema,
   loginlessAgentCreateRequestSchema,
@@ -3927,6 +3961,7 @@ function createServiceClient(config) {
   planSwitchRequestSchema,
   planSwitchResponseSchema,
   planSwitchStepSchema,
+  planTrialActiveErrorSchema,
   planTrialStartErrorSchema,
   planTrialStartRequestSchema,
   planTrialStartResponseSchema,
