@@ -185,6 +185,12 @@ export const tenantCyrStateSchema = z.object({
   source: z.enum(["addon", "plan", "both"]),
   /** plan_change = changed because of a plan switch; absent = any other change. A plain string, never an enum. */
   cause: z.string().optional(),
+  /**
+   * v2.56.0 (CYR-alone Unit B R5, Platform KA 2835/2852): whose trial the record shows. "addon" = the Check Your Rate
+   * add-on's own trial, "plan" = the plan's trial, null = no trial (Rello sends null unless status is TRIALING).
+   * ABSENT = an older Rello that does not send it: unknown, never defaulted to null.
+   */
+  trialSource: z.enum(["addon", "plan"]).nullable().optional(),
 });
 
 export type TenantCyrState = z.infer<typeof tenantCyrStateSchema>;

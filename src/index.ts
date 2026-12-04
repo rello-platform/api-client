@@ -275,9 +275,14 @@ export {
   planSwitchOperationResponseSchema,
   switchInProgressErrorSchema,
   planSwitchOtherErrorSchema,
+  addOnNotUsableOnPlanErrorSchema,
+  planTrialActiveErrorSchema,
+  PLAN_SWITCH_UNIT_B_ERROR_CODES,
   PLAN_SWITCH_DEDICATED_ERROR_CODES,
   planSwitchErrorSchema,
   isMembersExceedTargetError,
+  isAddOnNotUsableOnPlanError,
+  isPlanTrialActiveError,
 } from "./types/index.js";
 export type {
   PlanSwitchInterval,
@@ -313,6 +318,9 @@ export type {
   MembersExceedTargetError,
   SwitchInProgressError,
   PlanSwitchOtherError,
+  AddOnNotUsableOnPlanError,
+  PlanTrialActiveError,
+  PlanSwitchUnitBErrorCode,
 } from "./types/index.js";
 
 // PFP Gateway P-1: tenant-bound v1 billing reads (plan grants, add-ons) and the add-on start

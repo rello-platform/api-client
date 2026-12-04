@@ -1040,14 +1040,33 @@ var planSwitchOtherErrorSchema = z.object({
   error: z.string().min(1).refine((code) => !DEDICATED_CODES.has(code), { message: "this code has its own schema" }),
   message: z.string().optional()
 }).loose();
+var PLAN_SWITCH_UNIT_B_ERROR_CODES = ["addon_not_usable_on_plan", "plan_trial_active"];
+var addOnNotUsableOnPlanErrorSchema = z.object({
+  error: z.literal("addon_not_usable_on_plan"),
+  message: z.string().min(1),
+  addOn: z.string().min(1),
+  needs: z.string().min(1)
+}).loose();
+var planTrialActiveErrorSchema = z.object({
+  error: z.literal("plan_trial_active"),
+  message: z.string().min(1)
+}).loose();
 var planSwitchErrorSchema = z.union([
   membersExceedTargetErrorSchema,
   previewStaleErrorSchema,
   switchInProgressErrorSchema,
+  addOnNotUsableOnPlanErrorSchema,
+  planTrialActiveErrorSchema,
   planSwitchOtherErrorSchema
 ]);
 function isMembersExceedTargetError(e) {
   return membersExceedTargetErrorSchema.safeParse(e).success;
+}
+function isAddOnNotUsableOnPlanError(e) {
+  return addOnNotUsableOnPlanErrorSchema.safeParse(e).success;
+}
+function isPlanTrialActiveError(e) {
+  return planTrialActiveErrorSchema.safeParse(e).success;
 }
 var ADDON_QUANTITY_IDEMPOTENCY_HEADER = "X-Idempotency-Key";
 var ADDON_QUANTITY_IDEMPOTENCY_KEY_LENGTH = Object.freeze({ min: 8, max: 128 });
@@ -2654,7 +2673,13 @@ var tenantCyrStateSchema = z4.object({
   /** Display only; never used to decide serving. */
   source: z4.enum(["addon", "plan", "both"]),
   /** plan_change = changed because of a plan switch; absent = any other change. A plain string, never an enum. */
-  cause: z4.string().optional()
+  cause: z4.string().optional(),
+  /**
+   * v2.56.0 (CYR-alone Unit B R5, Platform KA 2835/2852): whose trial the record shows. "addon" = the Check Your Rate
+   * add-on's own trial, "plan" = the plan's trial, null = no trial (Rello sends null unless status is TRIALING).
+   * ABSENT = an older Rello that does not send it: unknown, never defaulted to null.
+   */
+  trialSource: z4.enum(["addon", "plan"]).nullable().optional()
 });
 var tenantDisablePayloadSchema = z4.object({
   action: z4.literal("disable"),
@@ -3569,6 +3594,7 @@ export {
   PLAN_SWITCH_INTERVALS,
   PLAN_SWITCH_KEEP_ADDONS,
   PLAN_SWITCH_PROMOTION_CODE_MAX_LENGTH,
+  PLAN_SWITCH_UNIT_B_ERROR_CODES,
   PLAN_TRIAL_START_ERROR_CODES,
   PREVIEW_STALE_REASONS,
   PROPERTY_AUTOFILL_FIELD_KEYS,
@@ -3606,6 +3632,7 @@ export {
   addOnChargeOnceRequestIdSchema,
   addOnChargeOnceRequestSchema,
   addOnChargeOnceUnknownSchema,
+  addOnNotUsableOnPlanErrorSchema,
   addOnOneTimePriceSchema,
   addOnQuantityErrorSchema,
   addOnQuantityOtherErrorSchema,
@@ -3653,11 +3680,13 @@ export {
   getRelloBaseUrl,
   hasPropertyEngineCredentials,
   internalError,
+  isAddOnNotUsableOnPlanError,
   isExtraMlosExceedQuantityError,
   isInAnchorWindow,
   isMembersExceedQuantityError,
   isMembersExceedTargetError,
   isPlanClass,
+  isPlanTrialActiveError,
   isRosterErrorCode,
   loginQuantityNeededSchema,
   loginlessAgentCreateRequestSchema,
@@ -3683,6 +3712,7 @@ export {
   planSwitchRequestSchema,
   planSwitchResponseSchema,
   planSwitchStepSchema,
+  planTrialActiveErrorSchema,
   planTrialStartErrorSchema,
   planTrialStartRequestSchema,
   planTrialStartResponseSchema,
