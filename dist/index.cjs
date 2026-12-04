@@ -204,6 +204,7 @@ __export(index_exports, {
   rateCheckSnapshot: () => rateCheckSnapshot,
   rateCheckTaskState: () => rateCheckTaskState,
   rateCheckTaskStateSchema: () => rateCheckTaskStateSchema,
+  rateCheckTextFeeQuote: () => rateCheckTextFeeQuote,
   rateCheckThreadItem: () => rateCheckThreadItem,
   rateCheckThreadKind: () => rateCheckThreadKind,
   rateCheckUsageChangedEvent: () => rateCheckUsageChangedEvent,
@@ -3185,7 +3186,16 @@ var chargeConflict = import_zod6.z.strictObject({
   error: import_zod6.z.enum(["registration_rejected", "refund_in_progress", "business_suspended", "business_suspension_final"]),
   envelope: setupChargeEnvelope.nullable()
 });
-var feeSlugQuery = import_zod6.z.strictObject({ feeSlug: smsSetupSlug });
+var feeSlugQuery = import_zod6.z.strictObject({
+  feeSlug: smsSetupSlug,
+  /**
+   * v2.58.0 (Platform KA 2891): `include=usage_terms` asks for Rate Check by text's monthly terms beside the quote (the
+   * answer is then `rateCheckTextFeeQuote`). Opt-in because PFP parses the plain 200 with the strict `oneTimeFeeQuote`:
+   * an extra key it did not ask for would make that read unusable. A Rello older than v2.58.0 refuses the key with
+   * 400 invalid_field (field "include"); the caller then asks again without it.
+   */
+  include: import_zod6.z.literal("usage_terms").optional()
+});
 var oneTimeFeeQuote = import_zod6.z.strictObject({
   feeSlug: smsSetupSlug,
   label: import_zod6.z.string().min(1).max(120),
@@ -3193,6 +3203,10 @@ var oneTimeFeeQuote = import_zod6.z.strictObject({
   currency: import_zod6.z.string().regex(/^[a-z]{3}$/),
   isActive: import_zod6.z.boolean(),
   quoteVersion
+});
+var rateCheckTextFeeQuote = oneTimeFeeQuote.extend({
+  freeAllowance: import_zod6.z.number().int().positive().optional(),
+  overagePriceCents: import_zod6.z.number().int().positive().nullable().optional()
 });
 var feeChangedConflict = import_zod6.z.strictObject({ error: import_zod6.z.literal("fee_changed"), quote: oneTimeFeeQuote });
 var feeNotFound = import_zod6.z.strictObject({ error: import_zod6.z.literal("fee_not_found") });
@@ -4009,6 +4023,7 @@ function createServiceClient(config) {
   rateCheckSnapshot,
   rateCheckTaskState,
   rateCheckTaskStateSchema,
+  rateCheckTextFeeQuote,
   rateCheckThreadItem,
   rateCheckThreadKind,
   rateCheckUsageChangedEvent,
