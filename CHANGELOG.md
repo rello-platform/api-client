@@ -6,6 +6,17 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.57.0 — 2026-12-04
+
+### Added — `interval`, `amountCents` and `currency` on the Check Your Rate record, for the plan trial's reminder (Platform KA 2888, PFP Gateway ask 2026-12-04 18:55Z)
+
+For PathfinderPro's S-41 plan-trial reminder, which must state "[PRICE] plus applicable tax per [BILLING INTERVAL]", the price shown at enrollment. Additive: no existing field, schema, type or pinned list changes.
+
+- `tenantCyrStateSchema` gains three optional keys beside `trialSource`: `interval` (`"month"` or `"year"`, the billing interval the buyer picked), `amountCents` (an integer above zero, the price shown for that interval, minor units) and `currency` (a non-empty string, `"usd"` today; a plain string so a later currency never refuses the record).
+  That one schema is the package's mirror of `billing.addon_changed`, the `cyr` of `GET /api/v1/billing/plan-grants` and the enable push's `cyr` and `addOns`, so the three keys are kept on all of them instead of stripped.
+- Sent together or not at all, only while `trialSource` is `"plan"`. A Rello that does not send them yet still parses, and each key stays absent (never defaulted: ABSENT = unknown). A value outside the types above is refused.
+- The figures are the ones Rello's checkout recorded at enrollment, so a later change to the plan's price does not change them.
+
 ## v2.56.0 — 2026-12-04
 
 ### Added — `trialSource` on the Check Your Rate record, and the two Unit B plan-switch refusals (Platform KA 2852, PFP Gateway ask 2026-12-04 13:02Z)
