@@ -147,9 +147,16 @@ export interface TeamLoginRosterMember {
 }
 
 /**
+ * v2.59.0 (Platform KA 2892): the add-ons that buy one team login per unit, by `AddOn.metadata.catalogKey`.
+ * `pfp-extra-team-login` is PathfinderPro Team's 6th and later login; `pfp-extra-cyr-login` is Check Your Rate Team's.
+ */
+export const TEAM_LOGIN_ADD_ON_CATALOG_KEYS = ["pfp-extra-team-login", "pfp-extra-cyr-login"] as const;
+export type TeamLoginAddOnCatalogKey = (typeof TEAM_LOGIN_ADD_ON_CATALOG_KEYS)[number];
+
+/**
  * 200. Derived at read time; nothing is stored.
  * - `included`: the plan's logins (`Plan.maxUsers`); null = the plan sets no limit.
- * - `purchased`: the live `pfp-extra-team-login` quantity (0 with none).
+ * - `purchased`: the live quantity of every login add-on (`pfp-extra-team-login`, `pfp-extra-cyr-login`; 0 with none).
  * - `capacity`: included + purchased; null when included is null.
  * - `members`: active logins now.
  * - `overBy`: members − capacity when positive, else 0. An out-of-band quantity drop
@@ -162,7 +169,13 @@ export interface TeamLoginRosterResponse {
   capacity: number | null;
   members: number;
   overBy: number;
-  addOnCatalogKey: "pfp-extra-team-login";
+  /**
+   * v2.59.0 (Platform KA 2892): the login add-on the tenant's plan sells past its included logins: Team
+   * `pfp-extra-team-login`, Check Your Rate Team `pfp-extra-cyr-login`; null when the plan sells none (a plan of one
+   * login, such as Check Your Rate $99 or Pro: its next login is a change of plan). Before v2.59.0 always
+   * `pfp-extra-team-login`.
+   */
+  addOnCatalogKey: TeamLoginAddOnCatalogKey | null;
   people: TeamLoginRosterMember[];
 }
 
@@ -211,13 +224,16 @@ export interface AlreadyMember extends RosterError {
   isActive: boolean;
 }
 
-/** 409 login_quantity_needed: the fix is one more `pfp-extra-team-login`. */
+/**
+ * 409 login_quantity_needed: the fix is one more of `addOnCatalogKey` (v2.59.0: the plan's own login add-on, as on the
+ * roster), or, when it is null, a plan with more logins.
+ */
 export interface LoginQuantityNeeded extends RosterError {
   code: "login_quantity_needed";
   included: number;
   purchased: number;
   members: number;
-  addOnCatalogKey: "pfp-extra-team-login";
+  addOnCatalogKey: TeamLoginAddOnCatalogKey | null;
 }
 
 // ─── Answer schemas (v2.37.0, PFP O-6) ──────────────────────────────────────
@@ -270,6 +286,8 @@ export const teamMemberRemoveResponseSchema = z.object({
 }) satisfies z.ZodType<TeamMemberRemoveResponse>;
 
 const rosterCount = z.number().int().nonnegative();
+/** v2.59.0: one of TEAM_LOGIN_ADD_ON_CATALOG_KEYS. */
+export const teamLoginAddOnCatalogKeySchema = z.enum(TEAM_LOGIN_ADD_ON_CATALOG_KEYS);
 
 export const teamLoginRosterMemberSchema = z.object({
   userId: z.string().min(1),
@@ -289,7 +307,7 @@ export const teamLoginRosterResponseSchema = z
     capacity: rosterCount.nullable(),
     members: rosterCount,
     overBy: rosterCount,
-    addOnCatalogKey: z.literal("pfp-extra-team-login"),
+    addOnCatalogKey: teamLoginAddOnCatalogKeySchema.nullable(),
     people: z.array(teamLoginRosterMemberSchema),
   })
   .refine((r) => (r.included === null) === (r.capacity === null), {
@@ -339,5 +357,5 @@ export const loginQuantityNeededSchema = z.object({
   included: rosterCount,
   purchased: rosterCount,
   members: rosterCount,
-  addOnCatalogKey: z.literal("pfp-extra-team-login"),
+  addOnCatalogKey: teamLoginAddOnCatalogKeySchema.nullable(),
 }) satisfies z.ZodType<LoginQuantityNeeded>;

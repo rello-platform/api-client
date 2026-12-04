@@ -2788,6 +2788,7 @@ var teamMemberSignInLinkRequestSchema = z5.object({
 }).strict();
 var teamMemberRemoveRequestSchema = z5.object({ tenantId: rosterIdField("tenantId"), actingRelloUserId: rosterIdField("actingRelloUserId") }).strict();
 var teamLoginRosterQuerySchema = z5.object({ tenantId: rosterIdField("tenantId"), actingRelloUserId: rosterIdField("actingRelloUserId") }).strict();
+var TEAM_LOGIN_ADD_ON_CATALOG_KEYS = ["pfp-extra-team-login", "pfp-extra-cyr-login"];
 var ROSTER_ERROR_CODES = [
   "invalid_body",
   // 400
@@ -2855,6 +2856,7 @@ var teamMemberRemoveResponseSchema = z5.object({
   alreadyInactive: z5.boolean()
 });
 var rosterCount = z5.number().int().nonnegative();
+var teamLoginAddOnCatalogKeySchema = z5.enum(TEAM_LOGIN_ADD_ON_CATALOG_KEYS);
 var teamLoginRosterMemberSchema = z5.object({
   userId: z5.string().min(1),
   relloAgentId: z5.string().min(1).nullable(),
@@ -2870,7 +2872,7 @@ var teamLoginRosterResponseSchema = z5.object({
   capacity: rosterCount.nullable(),
   members: rosterCount,
   overBy: rosterCount,
-  addOnCatalogKey: z5.literal("pfp-extra-team-login"),
+  addOnCatalogKey: teamLoginAddOnCatalogKeySchema.nullable(),
   people: z5.array(teamLoginRosterMemberSchema)
 }).refine((r) => r.included === null === (r.capacity === null), {
   message: "included and capacity are null together"
@@ -2902,7 +2904,7 @@ var loginQuantityNeededSchema = z5.object({
   included: rosterCount,
   purchased: rosterCount,
   members: rosterCount,
-  addOnCatalogKey: z5.literal("pfp-extra-team-login")
+  addOnCatalogKey: teamLoginAddOnCatalogKeySchema.nullable()
 });
 
 // src/types/sms-setup.ts
@@ -3647,6 +3649,7 @@ export {
   RelloUnavailableError,
   RelloValidationError,
   ServiceClient,
+  TEAM_LOGIN_ADD_ON_CATALOG_KEYS,
   TENANT_ADD_ON_STATUSES,
   USAGE_MAX_PENDING_KEYS,
   V1_TENANT_MATCH_ERRORS,
@@ -3794,6 +3797,7 @@ export {
   smsRegistrationRequest,
   smsRegistrationStatus,
   switchInProgressErrorSchema,
+  teamLoginAddOnCatalogKeySchema,
   teamLoginRosterMemberSchema,
   teamLoginRosterQuerySchema,
   teamLoginRosterResponseSchema,

@@ -78,6 +78,7 @@ __export(index_exports, {
   RelloUnavailableError: () => RelloUnavailableError,
   RelloValidationError: () => RelloValidationError,
   ServiceClient: () => ServiceClient,
+  TEAM_LOGIN_ADD_ON_CATALOG_KEYS: () => TEAM_LOGIN_ADD_ON_CATALOG_KEYS,
   TENANT_ADD_ON_STATUSES: () => TENANT_ADD_ON_STATUSES,
   USAGE_MAX_PENDING_KEYS: () => USAGE_MAX_PENDING_KEYS,
   V1_TENANT_MATCH_ERRORS: () => V1_TENANT_MATCH_ERRORS,
@@ -225,6 +226,7 @@ __export(index_exports, {
   smsRegistrationRequest: () => smsRegistrationRequest,
   smsRegistrationStatus: () => smsRegistrationStatus,
   switchInProgressErrorSchema: () => switchInProgressErrorSchema,
+  teamLoginAddOnCatalogKeySchema: () => teamLoginAddOnCatalogKeySchema,
   teamLoginRosterMemberSchema: () => teamLoginRosterMemberSchema,
   teamLoginRosterQuerySchema: () => teamLoginRosterQuerySchema,
   teamLoginRosterResponseSchema: () => teamLoginRosterResponseSchema,
@@ -3037,6 +3039,7 @@ var teamMemberSignInLinkRequestSchema = import_zod5.z.object({
 }).strict();
 var teamMemberRemoveRequestSchema = import_zod5.z.object({ tenantId: rosterIdField("tenantId"), actingRelloUserId: rosterIdField("actingRelloUserId") }).strict();
 var teamLoginRosterQuerySchema = import_zod5.z.object({ tenantId: rosterIdField("tenantId"), actingRelloUserId: rosterIdField("actingRelloUserId") }).strict();
+var TEAM_LOGIN_ADD_ON_CATALOG_KEYS = ["pfp-extra-team-login", "pfp-extra-cyr-login"];
 var ROSTER_ERROR_CODES = [
   "invalid_body",
   // 400
@@ -3104,6 +3107,7 @@ var teamMemberRemoveResponseSchema = import_zod5.z.object({
   alreadyInactive: import_zod5.z.boolean()
 });
 var rosterCount = import_zod5.z.number().int().nonnegative();
+var teamLoginAddOnCatalogKeySchema = import_zod5.z.enum(TEAM_LOGIN_ADD_ON_CATALOG_KEYS);
 var teamLoginRosterMemberSchema = import_zod5.z.object({
   userId: import_zod5.z.string().min(1),
   relloAgentId: import_zod5.z.string().min(1).nullable(),
@@ -3119,7 +3123,7 @@ var teamLoginRosterResponseSchema = import_zod5.z.object({
   capacity: rosterCount.nullable(),
   members: rosterCount,
   overBy: rosterCount,
-  addOnCatalogKey: import_zod5.z.literal("pfp-extra-team-login"),
+  addOnCatalogKey: teamLoginAddOnCatalogKeySchema.nullable(),
   people: import_zod5.z.array(teamLoginRosterMemberSchema)
 }).refine((r) => r.included === null === (r.capacity === null), {
   message: "included and capacity are null together"
@@ -3151,7 +3155,7 @@ var loginQuantityNeededSchema = import_zod5.z.object({
   included: rosterCount,
   purchased: rosterCount,
   members: rosterCount,
-  addOnCatalogKey: import_zod5.z.literal("pfp-extra-team-login")
+  addOnCatalogKey: teamLoginAddOnCatalogKeySchema.nullable()
 });
 
 // src/types/sms-setup.ts
@@ -3897,6 +3901,7 @@ function createServiceClient(config) {
   RelloUnavailableError,
   RelloValidationError,
   ServiceClient,
+  TEAM_LOGIN_ADD_ON_CATALOG_KEYS,
   TENANT_ADD_ON_STATUSES,
   USAGE_MAX_PENDING_KEYS,
   V1_TENANT_MATCH_ERRORS,
@@ -4044,6 +4049,7 @@ function createServiceClient(config) {
   smsRegistrationRequest,
   smsRegistrationStatus,
   switchInProgressErrorSchema,
+  teamLoginAddOnCatalogKeySchema,
   teamLoginRosterMemberSchema,
   teamLoginRosterQuerySchema,
   teamLoginRosterResponseSchema,
