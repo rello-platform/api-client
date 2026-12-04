@@ -3356,6 +3356,12 @@ declare const tenantEnablePayloadSchema: z.ZodObject<{
             plan: "plan";
             addon: "addon";
         }>>>;
+        interval: z.ZodOptional<z.ZodEnum<{
+            month: "month";
+            year: "year";
+        }>>;
+        amountCents: z.ZodOptional<z.ZodNumber>;
+        currency: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>>>;
     addOns: z.ZodOptional<z.ZodArray<z.ZodLazy<z.ZodObject<{
         featureSlug: z.ZodString;
@@ -3380,6 +3386,12 @@ declare const tenantEnablePayloadSchema: z.ZodObject<{
             plan: "plan";
             addon: "addon";
         }>>>;
+        interval: z.ZodOptional<z.ZodEnum<{
+            month: "month";
+            year: "year";
+        }>>;
+        amountCents: z.ZodOptional<z.ZodNumber>;
+        currency: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>>>;
     creditAllocation: z.ZodOptional<z.ZodObject<{
         initialBalance: z.ZodOptional<z.ZodNumber>;
@@ -3435,6 +3447,12 @@ declare const tenantCyrStateSchema: z.ZodObject<{
         plan: "plan";
         addon: "addon";
     }>>>;
+    interval: z.ZodOptional<z.ZodEnum<{
+        month: "month";
+        year: "year";
+    }>>;
+    amountCents: z.ZodOptional<z.ZodNumber>;
+    currency: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 type TenantCyrState = z.infer<typeof tenantCyrStateSchema>;
 declare const tenantDisablePayloadSchema: z.ZodObject<{
@@ -3550,6 +3568,12 @@ declare const tenantProvisioningPayloadSchema: z.ZodDiscriminatedUnion<[z.ZodObj
             plan: "plan";
             addon: "addon";
         }>>>;
+        interval: z.ZodOptional<z.ZodEnum<{
+            month: "month";
+            year: "year";
+        }>>;
+        amountCents: z.ZodOptional<z.ZodNumber>;
+        currency: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>>>;
     addOns: z.ZodOptional<z.ZodArray<z.ZodLazy<z.ZodObject<{
         featureSlug: z.ZodString;
@@ -3574,6 +3598,12 @@ declare const tenantProvisioningPayloadSchema: z.ZodDiscriminatedUnion<[z.ZodObj
             plan: "plan";
             addon: "addon";
         }>>>;
+        interval: z.ZodOptional<z.ZodEnum<{
+            month: "month";
+            year: "year";
+        }>>;
+        amountCents: z.ZodOptional<z.ZodNumber>;
+        currency: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>>>;
     creditAllocation: z.ZodOptional<z.ZodObject<{
         initialBalance: z.ZodOptional<z.ZodNumber>;
@@ -5039,6 +5069,12 @@ declare const planGrantsReadResponseSchema: z.ZodObject<{
             plan: "plan";
             addon: "addon";
         }>>>;
+        interval: z.ZodOptional<z.ZodEnum<{
+            month: "month";
+            year: "year";
+        }>>;
+        amountCents: z.ZodOptional<z.ZodNumber>;
+        currency: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>;
     trial: z.ZodOptional<z.ZodNullable<z.ZodObject<{
         planSlug: z.ZodString;

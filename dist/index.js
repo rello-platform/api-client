@@ -2679,7 +2679,21 @@ var tenantCyrStateSchema = z4.object({
    * add-on's own trial, "plan" = the plan's trial, null = no trial (Rello sends null unless status is TRIALING).
    * ABSENT = an older Rello that does not send it: unknown, never defaulted to null.
    */
-  trialSource: z4.enum(["addon", "plan"]).nullable().optional()
+  trialSource: z4.enum(["addon", "plan"]).nullable().optional(),
+  /**
+   * v2.57.0 (S-41 plan-trial reminder, Platform KA 2888, PFP Gateway ask 2026-12-04 18:55Z): what the buyer was shown
+   * and accepted at checkout for the PLAN's free trial. Sent together, only while `trialSource` is "plan", and only
+   * when Rello's checkout record of that enrollment holds them: all three present or all three absent. The reminder
+   * states "[price] plus applicable tax per [interval]" from them.
+   *   interval    = the billing interval the buyer picked: "month" | "year".
+   *   amountCents = the price shown for that interval, minor units, an integer above zero.
+   *   currency    = lowercase ISO 4217 ("usd" today); a plain string, so a later currency never refuses the record.
+   * ABSENT = an older Rello, or a plan trial whose checkout record does not hold them: unknown, never defaulted. The
+   * figures are the ones recorded at enrollment, so a later change to the plan's price does not change them.
+   */
+  interval: z4.enum(["month", "year"]).optional(),
+  amountCents: z4.number().int().positive().optional(),
+  currency: z4.string().min(1).optional()
 });
 var tenantDisablePayloadSchema = z4.object({
   action: z4.literal("disable"),
