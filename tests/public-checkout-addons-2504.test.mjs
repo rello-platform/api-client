@@ -26,7 +26,7 @@ function codeOf(body) {
   return r.error.issues.map(publicCheckoutAddOnIssueCode).find((c) => c !== null) ?? null;
 }
 
-test("the add-on keys, the cap and the codes are listed (refi-radar and addon_already_active since v2.53.0)", () => {
+test("the add-on keys, the cap and the codes are listed (refi-radar and addon_already_active since v2.53.0; the two officer_count_* codes since Platform KA 2914)", () => {
   assert.deepEqual([...PUBLIC_CHECKOUT_ADDON_KEYS], ["check-your-rate", "pfp-extra-signature", "refi-radar"]);
   assert.equal(PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY, 100);
   assert.deepEqual([...PUBLIC_CHECKOUT_ADDON_ERROR_CODES], [
@@ -37,6 +37,8 @@ test("the add-on keys, the cap and the codes are listed (refi-radar and addon_al
     "addon_duplicate",
     "idempotency_key_reused",
     "addon_already_active",
+    "officer_count_not_offered",
+    "officer_count_out_of_range",
   ]);
 });
 

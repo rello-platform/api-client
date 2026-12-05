@@ -56,6 +56,13 @@ export const PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY = 1;
  *   idempotency_key_reused       409  the same idempotencyKey with a different body
  *   addon_already_active         409  (v2.53.0) the buyer's existing account already has this add-on (Refi Radar:
  *                                     a comp, or a live item); decided by Rello only, never by this schema
+ *   officer_count_not_offered    400  (Platform KA 2914) `officerCount` sent on a plan where the company does not pay
+ *                                     each officer's texting setup; decided by Rello only (the plan's grants)
+ *   officer_count_out_of_range   400  (Platform KA 2914) `officerCount` above the plan's included logins plus its
+ *                                     extra-login add-on's maxQuantity (capped at 100); decided by Rello only. Below 1
+ *                                     or not a whole number is refused by this schema as a field issue on
+ *                                     `officerCount`, which {@link publicCheckoutAddOnIssueCode} leaves to Rello (null)
+ * Rello sends the two officer_count_* codes only to a request that carried `officerCount`.
  */
 export const PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
   "addon_not_offered",
@@ -65,6 +72,8 @@ export const PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
   "addon_duplicate",
   "idempotency_key_reused",
   "addon_already_active",
+  "officer_count_not_offered",
+  "officer_count_out_of_range",
 ] as const;
 export type PublicCheckoutAddOnErrorCode = (typeof PUBLIC_CHECKOUT_ADDON_ERROR_CODES)[number];
 
@@ -77,6 +86,8 @@ export const PUBLIC_CHECKOUT_ADDON_ERROR_STATUS: Record<PublicCheckoutAddOnError
   addon_duplicate: 400,
   idempotency_key_reused: 409,
   addon_already_active: 409,
+  officer_count_not_offered: 400,
+  officer_count_out_of_range: 400,
 };
 
 export interface PublicCheckoutErrorBody {
@@ -123,6 +134,16 @@ export const publicCheckoutRequestSchema = z
     metadata: z.unknown().optional(),
     homeownerTier: z.unknown().optional(),
     addOns: z.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional(),
+    /**
+     * Platform KA 2914 (CYR Team, the company pays every officer's texting setup): how many loan officers the buyer is
+     * signing up, the buyer included. Optional: absent is today's request exactly (the plan line only, no prepaid
+     * setups). Rello derives every line from it (the extra logins past the plan's own and one texting setup per
+     * officer); the request never carries a price or a line. Accepted only on a plan where the company pays the setup
+     * (else 400 `officer_count_not_offered`); the upper bound is Rello's (400 `officer_count_out_of_range`). Rello
+     * hashes it with the rest of the body, so the same `idempotencyKey` with another count is 409
+     * `idempotency_key_reused`.
+     */
+    officerCount: z.number().int().min(1).optional(),
   })
   .superRefine((body, ctx) => {
     const seen = new Set<string>();
@@ -195,3 +216,34 @@ export const publicCheckoutPricingAddOnSchema = z.object({
   maxQuantity: z.number().int().nonnegative().nullable(),
 });
 export type PublicCheckoutPricingAddOn = z.infer<typeof publicCheckoutPricingAddOnSchema>;
+
+/**
+ * Platform KA 2914 (CYR Team): one plan's per-officer texting setup on `GET /api/public/pricing`, the amount the
+ * company pays at checkout for each officer it counts (`officerCount`). Optional per plan, as the plan row's
+ * `companyPaidTextingSetup`: Rello lists it only on a plan where the company pays every officer's setup. ABSENT says
+ * nothing more than "no amount to show": a plan where the company doesn't pay, an older Rello, or a fee row Rello
+ * could not read (never defaulted, never $0). It is a price to show, never a line to send: the checkout derives the
+ * line from `officerCount`, and Stripe's own page shows what is paid.
+ *   feeSlug      the setup fee row's slug (Rello's one-time fee catalog)
+ *   amountCents  that row's price per officer, read live (an integer above zero)
+ *   currency     three lowercase letters (today "usd")
+ * Not strict, like {@link publicCheckoutPricingAddOnSchema}: a reader keeps working if Rello adds a key later.
+ */
+export const publicPricingCompanyPaidTextingSetupSchema = z.object({
+  feeSlug: z.string().min(1).max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+  amountCents: z.number().int().positive(),
+  currency: z.string().regex(/^[a-z]{3}$/),
+});
+export type PublicPricingCompanyPaidTextingSetup = z.infer<typeof publicPricingCompanyPaidTextingSetupSchema>;
+
+/**
+ * The one plan-row key of `GET /api/public/pricing` that {@link publicPricingCompanyPaidTextingSetupSchema} adds, for a
+ * reader that picks it off a plan row. Every other key of the row is left out of the result (this package does not
+ * type the whole plan row). Plain, not opt-in: PathfinderPro's `parsePricingResponse` and rello-sites' public-pricing
+ * read both pick the keys they know off each plan row and drop the rest (origin/main, 2026-12-05), so an extra key on
+ * a plan row changes nothing for them.
+ */
+export const publicPricingPlanCompanySetupSchema = z.object({
+  companyPaidTextingSetup: publicPricingCompanyPaidTextingSetupSchema.optional(),
+});
+export type PublicPricingPlanCompanySetup = z.infer<typeof publicPricingPlanCompanySetupSchema>;

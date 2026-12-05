@@ -114,6 +114,27 @@ export const chargeConflict = z.strictObject({
 export type ChargeConflict = z.infer<typeof chargeConflict>;
 
 /**
+ * The parts the fee GET's `include` can ask for (Platform KA 2914):
+ *   usage_terms    (v2.58.0, Platform KA 2891) Rate Check by text's monthly terms: `freeAllowance`, `overagePriceCents`
+ *   company_setup  (Platform KA 2914, CYR Team) whether the officer's company pays the setup: `companySetup`
+ */
+export const FEE_QUOTE_INCLUDES = ["usage_terms", "company_setup"] as const;
+export type FeeQuoteInclude = (typeof FEE_QUOTE_INCLUDES)[number];
+
+/**
+ * Every `include` value the fee GET accepts: one part, or both comma-joined in either order (no spaces, no repeats).
+ * Comma-joined, not a repeated `include=`: Rello reads the query with `Object.fromEntries(searchParams)`, which keeps
+ * only the last of a repeated key. A single part stays the bare string, so `include === "usage_terms"` keeps meaning
+ * what it meant in v2.58.0; read a part with {@link feeQuoteIncludes}, build a value with {@link feeQuoteIncludeParam}.
+ */
+const smsSetupFeeInclude = z.enum([
+  "usage_terms",
+  "company_setup",
+  "usage_terms,company_setup",
+  "company_setup,usage_terms",
+]);
+
+/**
  * GET /api/provisioning/setup-charge/fee?feeSlug=… query. The tenant comes from
  * the ApiKey row, never a parameter. Missing or malformed → 400 field "feeSlug".
  */
@@ -124,10 +145,29 @@ export const feeSlugQuery = z.strictObject({
    * answer is then `rateCheckTextFeeQuote`). Opt-in because PFP parses the plain 200 with the strict `oneTimeFeeQuote`:
    * an extra key it did not ask for would make that read unusable. A Rello older than v2.58.0 refuses the key with
    * 400 invalid_field (field "include"); the caller then asks again without it.
+   *
+   * Platform KA 2914 (CYR Team): `include=company_setup` asks whether the officer's company pays the setup (the answer
+   * carries `companySetup`), alone or beside the terms (`include=usage_terms,company_setup`); any include answer
+   * parses with `setupFeeQuoteWithIncludes`. Opt-in for the same reason. A Rello that predates it refuses the value
+   * with 400 invalid_field (field "include"); the caller then asks again without it (or with `usage_terms` alone).
    */
-  include: z.literal("usage_terms").optional(),
+  include: smsSetupFeeInclude.optional(),
 });
 export type FeeSlugQuery = z.infer<typeof feeSlugQuery>;
+
+/** Whether a fee GET `include` value (as `feeSlugQuery` parsed it) asks for `part`. `undefined` asks for nothing. */
+export function feeQuoteIncludes(include: FeeSlugQuery["include"], part: FeeQuoteInclude): boolean {
+  return include !== undefined && include.split(",").includes(part);
+}
+
+/**
+ * The fee GET `include` value for a set of parts, in {@link FEE_QUOTE_INCLUDES} order with repeats dropped, or
+ * `undefined` for none (send no `include` at all). Always a value `feeSlugQuery` accepts.
+ */
+export function feeQuoteIncludeParam(parts: readonly FeeQuoteInclude[]): FeeSlugQuery["include"] {
+  const wanted = FEE_QUOTE_INCLUDES.filter((p) => parts.includes(p));
+  return wanted.length === 0 ? undefined : smsSetupFeeInclude.parse(wanted.join(","));
+}
 
 /**
  * 200 of the fee GET, and the `quote` of 409 fee_changed. `isActive: false` =
@@ -160,6 +200,30 @@ export const rateCheckTextFeeQuote = oneTimeFeeQuote.extend({
   overagePriceCents: z.number().int().positive().nullable().optional(),
 });
 export type RateCheckTextFeeQuote = z.infer<typeof rateCheckTextFeeQuote>;
+
+/**
+ * Platform KA 2914 (CYR Team): whether the officer's company pays the officer's texting setup.
+ *   companyPays  true on a plan where the company pays every officer's setup, or when the officer's setup row was
+ *                prepaid by the company; false otherwise. PFP shows "paid by your company" with no pay button on true.
+ * Strict: a reader that pinned this sees any later key as a change, not a silent extra.
+ */
+export const companySetupFeeFact = z.strictObject({ companyPays: z.boolean() });
+export type CompanySetupFeeFact = z.infer<typeof companySetupFeeFact>;
+
+/**
+ * Platform KA 2914: 200 of the fee GET when the caller sent any `include` (`usage_terms`, `company_setup`, or both).
+ * The quote byte for byte, plus every key an include can add, each optional:
+ *   freeAllowance, overagePriceCents  as in {@link rateCheckTextFeeQuote} (asked by `usage_terms`)
+ *   companySetup                      {@link companySetupFeeFact} (asked by `company_setup`). ABSENT = unknown: an
+ *                                     older Rello, a caller that did not ask, or a read that failed. Never null and
+ *                                     never defaulted to false.
+ * `oneTimeFeeQuote` (the plain 200 and the 409 fee_changed quote) and `rateCheckTextFeeQuote` are unchanged and still
+ * refuse `companySetup`.
+ */
+export const setupFeeQuoteWithIncludes = rateCheckTextFeeQuote.extend({
+  companySetup: companySetupFeeFact.optional(),
+});
+export type SetupFeeQuoteWithIncludes = z.infer<typeof setupFeeQuoteWithIncludes>;
 
 /**
  * H-173: 409 on POST setup-charge when the body's quoteVersion is not the fee
