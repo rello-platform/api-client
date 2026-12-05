@@ -6,6 +6,18 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## Unreleased (the releasing KA names the version: the next free minor)
+
+### Added — Check Your Rate Team's company-paid texting setup, shapes only (Platform KA 2914, PFP Gateway CT-2 U1)
+
+Additive: every key is optional, and every body the previous release accepted still parses. No existing type's required keys or existing code's meaning change.
+
+- `PublicCheckoutRequest` gains optional `officerCount` (an integer ≥ 1: the loan officers signing up, the buyer included). Absent is today's request exactly. Below 1 or not a whole number is a field issue on `officerCount` (`publicCheckoutAddOnIssueCode` returns null for it, as for every non-`addOns` field).
+- Two refusal codes in `PUBLIC_CHECKOUT_ADDON_ERROR_CODES`, each 400 in `PUBLIC_CHECKOUT_ADDON_ERROR_STATUS`: `officer_count_not_offered` (the count on a plan where the company does not pay the setup) and `officer_count_out_of_range` (above the plan's limit). Both are Rello's to decide, and Rello sends them only to a request that carried `officerCount`. A reader with an exhaustive `Record<PublicCheckoutAddOnErrorCode, …>` (PFP's `REFUSAL_LINES`) needs a line for each when it re-pins.
+- The setup fee GET: `feeSlugQuery.include` accepts `company_setup` beside `usage_terms`, alone or both comma-joined in either order (`usage_terms,company_setup`); no spaces, no repeats, nothing else. A single part stays the bare string, so `include === "usage_terms"` means what it meant. New `FEE_QUOTE_INCLUDES`, type `FeeQuoteInclude`, `feeQuoteIncludes(include, part)` (read a part) and `feeQuoteIncludeParam(parts)` (build the value). Comma-joined because Rello reads the query with `Object.fromEntries`, which keeps only the last repeated key.
+- New `companySetupFeeFact` (`{ companyPays: boolean }`, strict) and `setupFeeQuoteWithIncludes`: the 200 when any `include` was sent, i.e. `rateCheckTextFeeQuote` plus optional `companySetup`. ABSENT = unknown (an older Rello, not asked, or a failed read), never null and never defaulted to false. `oneTimeFeeQuote` and `rateCheckTextFeeQuote` are unchanged and still refuse `companySetup`. Opt-in because PFP parses the plain 200 strictly.
+- Public pricing: new `publicPricingCompanyPaidTextingSetupSchema` (`{ feeSlug, amountCents, currency }`) for a plan row's optional `companyPaidTextingSetup`, and `publicPricingPlanCompanySetupSchema` to pick that key off a plan row. Plain, not opt-in: PathfinderPro's `parsePricingResponse` and rello-sites' public-pricing read both pick known keys off each plan row and drop the rest (origin/main, 2026-12-05).
+
 ## v2.59.0 — 2026-12-04
 
 ### Changed (additive) — the roster's login add-on key is the plan's own: Team's, Check Your Rate Team's, or null (Platform KA 2892, PFP Gateway ask 2026-12-04 19:48Z)

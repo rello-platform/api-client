@@ -62,6 +62,7 @@ for (const [entry, m] of [["esm", esm], ["cjs", cjs]]) {
     assert.ok(m.PUBLIC_CHECKOUT_ADDON_ERROR_CODES.includes("addon_already_active"));
     assert.equal(m.PUBLIC_CHECKOUT_ADDON_ERROR_STATUS.addon_already_active, 409);
     // The schema itself never decides it (only Rello can see what the buyer already holds).
-    assert.equal(m.PUBLIC_CHECKOUT_ADDON_ERROR_CODES.length, 7);
+    // 9 since Platform KA 2914 added officer_count_not_offered and officer_count_out_of_range (both 400).
+    assert.equal(m.PUBLIC_CHECKOUT_ADDON_ERROR_CODES.length, 9);
   });
 }

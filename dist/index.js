@@ -2939,6 +2939,13 @@ var chargeConflict = z6.strictObject({
   error: z6.enum(["registration_rejected", "refund_in_progress", "business_suspended", "business_suspension_final"]),
   envelope: setupChargeEnvelope.nullable()
 });
+var FEE_QUOTE_INCLUDES = ["usage_terms", "company_setup"];
+var smsSetupFeeInclude = z6.enum([
+  "usage_terms",
+  "company_setup",
+  "usage_terms,company_setup",
+  "company_setup,usage_terms"
+]);
 var feeSlugQuery = z6.strictObject({
   feeSlug: smsSetupSlug,
   /**
@@ -2946,9 +2953,21 @@ var feeSlugQuery = z6.strictObject({
    * answer is then `rateCheckTextFeeQuote`). Opt-in because PFP parses the plain 200 with the strict `oneTimeFeeQuote`:
    * an extra key it did not ask for would make that read unusable. A Rello older than v2.58.0 refuses the key with
    * 400 invalid_field (field "include"); the caller then asks again without it.
+   *
+   * Platform KA 2914 (CYR Team): `include=company_setup` asks whether the officer's company pays the setup (the answer
+   * carries `companySetup`), alone or beside the terms (`include=usage_terms,company_setup`); any include answer
+   * parses with `setupFeeQuoteWithIncludes`. Opt-in for the same reason. A Rello that predates it refuses the value
+   * with 400 invalid_field (field "include"); the caller then asks again without it (or with `usage_terms` alone).
    */
-  include: z6.literal("usage_terms").optional()
+  include: smsSetupFeeInclude.optional()
 });
+function feeQuoteIncludes(include, part) {
+  return include !== void 0 && include.split(",").includes(part);
+}
+function feeQuoteIncludeParam(parts) {
+  const wanted = FEE_QUOTE_INCLUDES.filter((p) => parts.includes(p));
+  return wanted.length === 0 ? void 0 : smsSetupFeeInclude.parse(wanted.join(","));
+}
 var oneTimeFeeQuote = z6.strictObject({
   feeSlug: smsSetupSlug,
   label: z6.string().min(1).max(120),
@@ -2960,6 +2979,10 @@ var oneTimeFeeQuote = z6.strictObject({
 var rateCheckTextFeeQuote = oneTimeFeeQuote.extend({
   freeAllowance: z6.number().int().positive().optional(),
   overagePriceCents: z6.number().int().positive().nullable().optional()
+});
+var companySetupFeeFact = z6.strictObject({ companyPays: z6.boolean() });
+var setupFeeQuoteWithIncludes = rateCheckTextFeeQuote.extend({
+  companySetup: companySetupFeeFact.optional()
 });
 var feeChangedConflict = z6.strictObject({ error: z6.literal("fee_changed"), quote: oneTimeFeeQuote });
 var feeNotFound = z6.strictObject({ error: z6.literal("fee_not_found") });
@@ -3456,7 +3479,9 @@ var PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
   "addon_price_not_configured",
   "addon_duplicate",
   "idempotency_key_reused",
-  "addon_already_active"
+  "addon_already_active",
+  "officer_count_not_offered",
+  "officer_count_out_of_range"
 ];
 var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
   addon_not_offered: 400,
@@ -3465,7 +3490,9 @@ var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
   addon_price_not_configured: 409,
   addon_duplicate: 400,
   idempotency_key_reused: 409,
-  addon_already_active: 409
+  addon_already_active: 409,
+  officer_count_not_offered: 400,
+  officer_count_out_of_range: 400
 };
 var publicCheckoutAddOnSchema = z10.object({
   catalogKey: z10.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
@@ -3489,7 +3516,17 @@ var publicCheckoutRequestSchema = z10.object({
   // enumerates into caller_<index>, and anything else adds nothing (GD-4000, KA 2543).
   metadata: z10.unknown().optional(),
   homeownerTier: z10.unknown().optional(),
-  addOns: z10.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional()
+  addOns: z10.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional(),
+  /**
+   * Platform KA 2914 (CYR Team, the company pays every officer's texting setup): how many loan officers the buyer is
+   * signing up, the buyer included. Optional: absent is today's request exactly (the plan line only, no prepaid
+   * setups). Rello derives every line from it (the extra logins past the plan's own and one texting setup per
+   * officer); the request never carries a price or a line. Accepted only on a plan where the company pays the setup
+   * (else 400 `officer_count_not_offered`); the upper bound is Rello's (400 `officer_count_out_of_range`). Rello
+   * hashes it with the rest of the body, so the same `idempotencyKey` with another count is 409
+   * `idempotency_key_reused`.
+   */
+  officerCount: z10.number().int().min(1).optional()
 }).superRefine((body, ctx) => {
   const seen = /* @__PURE__ */ new Set();
   (body.addOns ?? []).forEach((line, i) => {
@@ -3536,6 +3573,14 @@ var publicCheckoutPricingAddOnSchema = z10.object({
   monthlyPriceCents: z10.number().int().nonnegative().nullable(),
   yearlyPriceCents: z10.number().int().nonnegative().nullable(),
   maxQuantity: z10.number().int().nonnegative().nullable()
+});
+var publicPricingCompanyPaidTextingSetupSchema = z10.object({
+  feeSlug: z10.string().min(1).max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+  amountCents: z10.number().int().positive(),
+  currency: z10.string().regex(/^[a-z]{3}$/)
+});
+var publicPricingPlanCompanySetupSchema = z10.object({
+  companyPaidTextingSetup: publicPricingCompanyPaidTextingSetupSchema.optional()
 });
 
 // src/types/rate-check-actions.ts
@@ -3616,6 +3661,7 @@ export {
   EMBED_TOKEN_PREFIX,
   EMBED_TOKEN_REFRESH_MESSAGE,
   EMBED_TOKEN_SCOPES,
+  FEE_QUOTE_INCLUDES,
   PLAN_CLASSES,
   PLAN_GRANTS_READ_ERROR_CODES,
   PLAN_SWITCH_DEDICATED_ERROR_CODES,
@@ -3684,6 +3730,7 @@ export {
   callerHasPermission,
   callerTenantScope,
   chargeConflict,
+  companySetupFeeFact,
   createPlatformKeyValidator,
   createRelloClient,
   createRelloPermissionSelfCheck,
@@ -3698,6 +3745,8 @@ export {
   extraMlosExceedQuantityErrorSchema,
   feeChangedConflict,
   feeNotFound,
+  feeQuoteIncludeParam,
+  feeQuoteIncludes,
   feeSlugQuery,
   getHarvestHomeBaseUrl,
   getImplicitApiKeyCount,
@@ -3753,6 +3802,8 @@ export {
   publicCheckoutAddOnSchema,
   publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema,
+  publicPricingCompanyPaidTextingSetupSchema,
+  publicPricingPlanCompanySetupSchema,
   quoteVersion,
   rateCheckActionErrorSchema,
   rateCheckActionIdempotencyKeySchema,
@@ -3790,6 +3841,7 @@ export {
   setupChargeEnvelope,
   setupChargeRequest,
   setupChargeStatus,
+  setupFeeQuoteWithIncludes,
   signatureQuantityNeededSchema,
   smsOtpRequest,
   smsRegistrationChangedEvent,

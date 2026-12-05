@@ -466,6 +466,11 @@ export {
   feeSlugQuery,
   oneTimeFeeQuote,
   rateCheckTextFeeQuote,
+  companySetupFeeFact,
+  setupFeeQuoteWithIncludes,
+  FEE_QUOTE_INCLUDES,
+  feeQuoteIncludes,
+  feeQuoteIncludeParam,
   feeChangedConflict,
   feeNotFound,
   internalError,
@@ -487,6 +492,9 @@ export type {
   FeeSlugQuery,
   OneTimeFeeQuote,
   RateCheckTextFeeQuote,
+  CompanySetupFeeFact,
+  SetupFeeQuoteWithIncludes,
+  FeeQuoteInclude,
   FeeChangedConflict,
   FeeNotFound,
   InternalError,
@@ -574,6 +582,8 @@ export {
   publicCheckoutRequestSchema,
   publicCheckoutAddOnIssueCode,
   publicCheckoutPricingAddOnSchema,
+  publicPricingCompanyPaidTextingSetupSchema,
+  publicPricingPlanCompanySetupSchema,
 } from "./types/index.js";
 export type {
   PublicCheckoutAddOnKey,
@@ -582,6 +592,8 @@ export type {
   PublicCheckoutAddOn,
   PublicCheckoutRequest,
   PublicCheckoutPricingAddOn,
+  PublicPricingCompanyPaidTextingSetup,
+  PublicPricingPlanCompanySetup,
 } from "./types/index.js";
 
 // Rate Check by Text M-2: PathfinderPro's handle actions on Rello (Nurture KA 1394/1398, R-1107; contract §5a)

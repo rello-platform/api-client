@@ -45,6 +45,7 @@ __export(index_exports, {
   EMBED_TOKEN_PREFIX: () => EMBED_TOKEN_PREFIX,
   EMBED_TOKEN_REFRESH_MESSAGE: () => EMBED_TOKEN_REFRESH_MESSAGE,
   EMBED_TOKEN_SCOPES: () => EMBED_TOKEN_SCOPES,
+  FEE_QUOTE_INCLUDES: () => FEE_QUOTE_INCLUDES,
   PLAN_CLASSES: () => PLAN_CLASSES,
   PLAN_GRANTS_READ_ERROR_CODES: () => PLAN_GRANTS_READ_ERROR_CODES,
   PLAN_SWITCH_DEDICATED_ERROR_CODES: () => PLAN_SWITCH_DEDICATED_ERROR_CODES,
@@ -113,6 +114,7 @@ __export(index_exports, {
   callerHasPermission: () => callerHasPermission,
   callerTenantScope: () => callerTenantScope,
   chargeConflict: () => chargeConflict,
+  companySetupFeeFact: () => companySetupFeeFact,
   createPlatformKeyValidator: () => createPlatformKeyValidator,
   createRelloClient: () => createRelloClient,
   createRelloPermissionSelfCheck: () => createRelloPermissionSelfCheck,
@@ -127,6 +129,8 @@ __export(index_exports, {
   extraMlosExceedQuantityErrorSchema: () => extraMlosExceedQuantityErrorSchema,
   feeChangedConflict: () => feeChangedConflict,
   feeNotFound: () => feeNotFound,
+  feeQuoteIncludeParam: () => feeQuoteIncludeParam,
+  feeQuoteIncludes: () => feeQuoteIncludes,
   feeSlugQuery: () => feeSlugQuery,
   getHarvestHomeBaseUrl: () => getHarvestHomeBaseUrl,
   getImplicitApiKeyCount: () => getImplicitApiKeyCount,
@@ -182,6 +186,8 @@ __export(index_exports, {
   publicCheckoutAddOnSchema: () => publicCheckoutAddOnSchema,
   publicCheckoutPricingAddOnSchema: () => publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema: () => publicCheckoutRequestSchema,
+  publicPricingCompanyPaidTextingSetupSchema: () => publicPricingCompanyPaidTextingSetupSchema,
+  publicPricingPlanCompanySetupSchema: () => publicPricingPlanCompanySetupSchema,
   quoteVersion: () => quoteVersion,
   rateCheckActionErrorSchema: () => rateCheckActionErrorSchema,
   rateCheckActionIdempotencyKeySchema: () => rateCheckActionIdempotencyKeySchema,
@@ -219,6 +225,7 @@ __export(index_exports, {
   setupChargeEnvelope: () => setupChargeEnvelope,
   setupChargeRequest: () => setupChargeRequest,
   setupChargeStatus: () => setupChargeStatus,
+  setupFeeQuoteWithIncludes: () => setupFeeQuoteWithIncludes,
   signatureQuantityNeededSchema: () => signatureQuantityNeededSchema,
   smsOtpRequest: () => smsOtpRequest,
   smsRegistrationChangedEvent: () => smsRegistrationChangedEvent,
@@ -3190,6 +3197,13 @@ var chargeConflict = import_zod6.z.strictObject({
   error: import_zod6.z.enum(["registration_rejected", "refund_in_progress", "business_suspended", "business_suspension_final"]),
   envelope: setupChargeEnvelope.nullable()
 });
+var FEE_QUOTE_INCLUDES = ["usage_terms", "company_setup"];
+var smsSetupFeeInclude = import_zod6.z.enum([
+  "usage_terms",
+  "company_setup",
+  "usage_terms,company_setup",
+  "company_setup,usage_terms"
+]);
 var feeSlugQuery = import_zod6.z.strictObject({
   feeSlug: smsSetupSlug,
   /**
@@ -3197,9 +3211,21 @@ var feeSlugQuery = import_zod6.z.strictObject({
    * answer is then `rateCheckTextFeeQuote`). Opt-in because PFP parses the plain 200 with the strict `oneTimeFeeQuote`:
    * an extra key it did not ask for would make that read unusable. A Rello older than v2.58.0 refuses the key with
    * 400 invalid_field (field "include"); the caller then asks again without it.
+   *
+   * Platform KA 2914 (CYR Team): `include=company_setup` asks whether the officer's company pays the setup (the answer
+   * carries `companySetup`), alone or beside the terms (`include=usage_terms,company_setup`); any include answer
+   * parses with `setupFeeQuoteWithIncludes`. Opt-in for the same reason. A Rello that predates it refuses the value
+   * with 400 invalid_field (field "include"); the caller then asks again without it (or with `usage_terms` alone).
    */
-  include: import_zod6.z.literal("usage_terms").optional()
+  include: smsSetupFeeInclude.optional()
 });
+function feeQuoteIncludes(include, part) {
+  return include !== void 0 && include.split(",").includes(part);
+}
+function feeQuoteIncludeParam(parts) {
+  const wanted = FEE_QUOTE_INCLUDES.filter((p) => parts.includes(p));
+  return wanted.length === 0 ? void 0 : smsSetupFeeInclude.parse(wanted.join(","));
+}
 var oneTimeFeeQuote = import_zod6.z.strictObject({
   feeSlug: smsSetupSlug,
   label: import_zod6.z.string().min(1).max(120),
@@ -3211,6 +3237,10 @@ var oneTimeFeeQuote = import_zod6.z.strictObject({
 var rateCheckTextFeeQuote = oneTimeFeeQuote.extend({
   freeAllowance: import_zod6.z.number().int().positive().optional(),
   overagePriceCents: import_zod6.z.number().int().positive().nullable().optional()
+});
+var companySetupFeeFact = import_zod6.z.strictObject({ companyPays: import_zod6.z.boolean() });
+var setupFeeQuoteWithIncludes = rateCheckTextFeeQuote.extend({
+  companySetup: companySetupFeeFact.optional()
 });
 var feeChangedConflict = import_zod6.z.strictObject({ error: import_zod6.z.literal("fee_changed"), quote: oneTimeFeeQuote });
 var feeNotFound = import_zod6.z.strictObject({ error: import_zod6.z.literal("fee_not_found") });
@@ -3707,7 +3737,9 @@ var PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
   "addon_price_not_configured",
   "addon_duplicate",
   "idempotency_key_reused",
-  "addon_already_active"
+  "addon_already_active",
+  "officer_count_not_offered",
+  "officer_count_out_of_range"
 ];
 var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
   addon_not_offered: 400,
@@ -3716,7 +3748,9 @@ var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
   addon_price_not_configured: 409,
   addon_duplicate: 400,
   idempotency_key_reused: 409,
-  addon_already_active: 409
+  addon_already_active: 409,
+  officer_count_not_offered: 400,
+  officer_count_out_of_range: 400
 };
 var publicCheckoutAddOnSchema = import_zod10.z.object({
   catalogKey: import_zod10.z.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
@@ -3740,7 +3774,17 @@ var publicCheckoutRequestSchema = import_zod10.z.object({
   // enumerates into caller_<index>, and anything else adds nothing (GD-4000, KA 2543).
   metadata: import_zod10.z.unknown().optional(),
   homeownerTier: import_zod10.z.unknown().optional(),
-  addOns: import_zod10.z.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional()
+  addOns: import_zod10.z.array(publicCheckoutAddOnSchema).max(PUBLIC_CHECKOUT_ADDON_KEYS.length).optional(),
+  /**
+   * Platform KA 2914 (CYR Team, the company pays every officer's texting setup): how many loan officers the buyer is
+   * signing up, the buyer included. Optional: absent is today's request exactly (the plan line only, no prepaid
+   * setups). Rello derives every line from it (the extra logins past the plan's own and one texting setup per
+   * officer); the request never carries a price or a line. Accepted only on a plan where the company pays the setup
+   * (else 400 `officer_count_not_offered`); the upper bound is Rello's (400 `officer_count_out_of_range`). Rello
+   * hashes it with the rest of the body, so the same `idempotencyKey` with another count is 409
+   * `idempotency_key_reused`.
+   */
+  officerCount: import_zod10.z.number().int().min(1).optional()
 }).superRefine((body, ctx) => {
   const seen = /* @__PURE__ */ new Set();
   (body.addOns ?? []).forEach((line, i) => {
@@ -3787,6 +3831,14 @@ var publicCheckoutPricingAddOnSchema = import_zod10.z.object({
   monthlyPriceCents: import_zod10.z.number().int().nonnegative().nullable(),
   yearlyPriceCents: import_zod10.z.number().int().nonnegative().nullable(),
   maxQuantity: import_zod10.z.number().int().nonnegative().nullable()
+});
+var publicPricingCompanyPaidTextingSetupSchema = import_zod10.z.object({
+  feeSlug: import_zod10.z.string().min(1).max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+  amountCents: import_zod10.z.number().int().positive(),
+  currency: import_zod10.z.string().regex(/^[a-z]{3}$/)
+});
+var publicPricingPlanCompanySetupSchema = import_zod10.z.object({
+  companyPaidTextingSetup: publicPricingCompanyPaidTextingSetupSchema.optional()
 });
 
 // src/types/rate-check-actions.ts
@@ -3868,6 +3920,7 @@ function createServiceClient(config) {
   EMBED_TOKEN_PREFIX,
   EMBED_TOKEN_REFRESH_MESSAGE,
   EMBED_TOKEN_SCOPES,
+  FEE_QUOTE_INCLUDES,
   PLAN_CLASSES,
   PLAN_GRANTS_READ_ERROR_CODES,
   PLAN_SWITCH_DEDICATED_ERROR_CODES,
@@ -3936,6 +3989,7 @@ function createServiceClient(config) {
   callerHasPermission,
   callerTenantScope,
   chargeConflict,
+  companySetupFeeFact,
   createPlatformKeyValidator,
   createRelloClient,
   createRelloPermissionSelfCheck,
@@ -3950,6 +4004,8 @@ function createServiceClient(config) {
   extraMlosExceedQuantityErrorSchema,
   feeChangedConflict,
   feeNotFound,
+  feeQuoteIncludeParam,
+  feeQuoteIncludes,
   feeSlugQuery,
   getHarvestHomeBaseUrl,
   getImplicitApiKeyCount,
@@ -4005,6 +4061,8 @@ function createServiceClient(config) {
   publicCheckoutAddOnSchema,
   publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema,
+  publicPricingCompanyPaidTextingSetupSchema,
+  publicPricingPlanCompanySetupSchema,
   quoteVersion,
   rateCheckActionErrorSchema,
   rateCheckActionIdempotencyKeySchema,
@@ -4042,6 +4100,7 @@ function createServiceClient(config) {
   setupChargeEnvelope,
   setupChargeRequest,
   setupChargeStatus,
+  setupFeeQuoteWithIncludes,
   signatureQuantityNeededSchema,
   smsOtpRequest,
   smsRegistrationChangedEvent,
