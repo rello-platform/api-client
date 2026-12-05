@@ -6,11 +6,11 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
-## Unreleased (the releasing KA names the version: the next free minor)
+## v2.60.0 — 2026-12-05
 
 ### Added — Check Your Rate Team's company-paid texting setup, shapes only (Platform KA 2914, PFP Gateway CT-2 U1)
 
-Additive: every key is optional, and every body the previous release accepted still parses. No existing type's required keys or existing code's meaning change.
+Additive: every key is optional. Every body the previous release accepted still parses, except one carrying an `officerCount` that is not a whole number ≥ 1: v2.59.0 dropped that unknown key, and this release refuses it as a field issue (PLATFORM AUDIT 208, GD-4348). The setup fee GET's `include` also accepts more values (below). No existing type's required keys or existing code's meaning change.
 
 - `PublicCheckoutRequest` gains optional `officerCount` (an integer ≥ 1: the loan officers signing up, the buyer included). Absent is today's request exactly. Below 1 or not a whole number is a field issue on `officerCount` (`publicCheckoutAddOnIssueCode` returns null for it, as for every non-`addOns` field).
 - Two refusal codes in `PUBLIC_CHECKOUT_ADDON_ERROR_CODES`, each 400 in `PUBLIC_CHECKOUT_ADDON_ERROR_STATUS`: `officer_count_not_offered` (the count on a plan where the company does not pay the setup) and `officer_count_out_of_range` (above the plan's limit). Both are Rello's to decide, and Rello sends them only to a request that carried `officerCount`. A reader with an exhaustive `Record<PublicCheckoutAddOnErrorCode, …>` (PFP's `REFUSAL_LINES`) needs a line for each when it re-pins.
