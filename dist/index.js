@@ -1411,6 +1411,325 @@ var WebhooksResource = class {
 
 // src/service-client.ts
 import { randomUUID as randomUUID2 } from "crypto";
+
+// src/property-engine-farm-areas.ts
+var FARM_AREA_MAX_STREETS = 1e3;
+var FARM_AREA_MIN_STREETS = 1;
+var FARM_AREA_MAX_STREET_KEY_LENGTH = 200;
+var FARM_AREA_MAX_BODY_BYTES = 256 * 1024;
+var FARM_AREA_MAX_HOMES_PER_PAGE = 500;
+var FARM_AREA_MAX_SEARCH_ZIPS = 30;
+var FARM_AREA_MAX_QUERY_LENGTH = 100;
+var FARM_AREA_MAX_CURSOR_LENGTH = 1e3;
+var FARM_AREA_RETRY_AFTER_SECONDS = 30;
+var ZIP = /^\d{5}$/;
+var CITY = /^[A-Za-z][A-Za-z .'-]*$/;
+var FARM_AREA_ERROR_CODES = [
+  "BAD_JSON",
+  "PAYLOAD_TOO_LARGE",
+  "VALIDATION_ERROR",
+  "DATA_UNAVAILABLE",
+  "INTERNAL_ERROR"
+];
+var FarmAreaLimitError = class extends Error {
+  constructor(message, field, limit = null, actual = null) {
+    super(message);
+    this.name = "FarmAreaLimitError";
+    this.field = field;
+    this.limit = limit;
+    this.actual = actual;
+  }
+};
+var FarmAreaApiError = class extends RelloError {
+  constructor(path, status, body, cause, message) {
+    const parsed = status >= 200 && status < 300 ? { code: null, field: null } : readErrorBody(body);
+    const codeText = parsed.code ? ` ${parsed.code}` : "";
+    super(
+      message ?? `Property Engine farm-area request refused (${status}${codeText}): ${path}`,
+      status,
+      path,
+      cause?.requestId ?? null,
+      body
+    );
+    this.name = "FarmAreaApiError";
+    this.status = status;
+    this.code = parsed.code;
+    this.field = parsed.field;
+    this.cause = cause;
+  }
+};
+function readErrorBody(body) {
+  if (!body || typeof body !== "object") return { code: null, field: null };
+  const b = body;
+  const code = typeof b.code === "string" && b.code !== "" ? b.code : null;
+  const field = typeof b.field === "string" && b.field !== "" ? b.field : null;
+  return { code, field };
+}
+function farmAreaSearchIsPartial(res) {
+  return typeof res.zipsMatched === "number" && res.zipsMatched > res.results.length;
+}
+function assertFarmAreaQuery(q) {
+  if (typeof q !== "string") throw new FarmAreaLimitError("q must be a string", "q");
+  const t = q.trim();
+  if (t.length === 0) throw new FarmAreaLimitError("q is required", "q");
+  if (t.length > FARM_AREA_MAX_QUERY_LENGTH) {
+    throw new FarmAreaLimitError(`q is at most ${FARM_AREA_MAX_QUERY_LENGTH} characters`, "q", FARM_AREA_MAX_QUERY_LENGTH, t.length);
+  }
+  if (!ZIP.test(t) && !CITY.test(t)) throw new FarmAreaLimitError("q must be a 5-digit ZIP or a city name", "q");
+  return t;
+}
+function assertFarmAreaZip(zip) {
+  if (typeof zip !== "string" || !ZIP.test(zip.trim())) throw new FarmAreaLimitError("zip must be a 5-digit ZIP", "zip");
+  return zip.trim();
+}
+function assertFarmAreaStreetKeys(streetKeys) {
+  if (!Array.isArray(streetKeys)) throw new FarmAreaLimitError("streetKeys must be an array", "streetKeys");
+  if (streetKeys.length < FARM_AREA_MIN_STREETS) {
+    throw new FarmAreaLimitError("name at least one street", "streetKeys", FARM_AREA_MIN_STREETS, streetKeys.length);
+  }
+  if (streetKeys.length > FARM_AREA_MAX_STREETS) {
+    throw new FarmAreaLimitError(
+      `at most ${FARM_AREA_MAX_STREETS} streets (Property Engine's MAX_STREETS); split the request`,
+      "streetKeys",
+      FARM_AREA_MAX_STREETS,
+      streetKeys.length
+    );
+  }
+  for (let i = 0; i < streetKeys.length; i++) {
+    const k = streetKeys[i];
+    if (typeof k !== "string" || k.length === 0 || k.length > FARM_AREA_MAX_STREET_KEY_LENGTH) {
+      throw new FarmAreaLimitError(
+        `streetKeys[${i}] must be a street key of 1 to ${FARM_AREA_MAX_STREET_KEY_LENGTH} characters`,
+        `streetKeys.${i}`,
+        FARM_AREA_MAX_STREET_KEY_LENGTH,
+        typeof k === "string" ? k.length : null
+      );
+    }
+  }
+  return streetKeys;
+}
+function assertCursor(cursor) {
+  if (cursor === void 0 || cursor === null) return null;
+  if (typeof cursor !== "string" || cursor.length === 0 || cursor.length > FARM_AREA_MAX_CURSOR_LENGTH) {
+    throw new FarmAreaLimitError(
+      `cursor must be the previous page's nextCursor (1 to ${FARM_AREA_MAX_CURSOR_LENGTH} characters)`,
+      "cursor",
+      FARM_AREA_MAX_CURSOR_LENGTH,
+      typeof cursor === "string" ? cursor.length : null
+    );
+  }
+  return cursor;
+}
+function assertBodySize(body) {
+  const bytes = new TextEncoder().encode(JSON.stringify(body)).length;
+  if (bytes > FARM_AREA_MAX_BODY_BYTES) {
+    throw new FarmAreaLimitError(
+      `request body is ${bytes} bytes; Property Engine reads at most ${FARM_AREA_MAX_BODY_BYTES}`,
+      "body",
+      FARM_AREA_MAX_BODY_BYTES,
+      bytes
+    );
+  }
+}
+function farmAreaSummaryBody(input) {
+  const body = { zip: assertFarmAreaZip(input?.zip), streetKeys: assertFarmAreaStreetKeys(input?.streetKeys) };
+  assertBodySize(body);
+  return body;
+}
+function farmAreaHomesBody(input) {
+  const cursor = assertCursor(input?.cursor);
+  const body = {
+    zip: assertFarmAreaZip(input?.zip),
+    streetKeys: assertFarmAreaStreetKeys(input?.streetKeys),
+    ...cursor !== null ? { cursor } : {}
+  };
+  assertBodySize(body);
+  return body;
+}
+function toFarmAreaError(err, path) {
+  if (err instanceof SyntaxError) {
+    return new FarmAreaApiError(path, 200, null, null, `Property Engine farm-area answer unreadable (not JSON): ${path}`);
+  }
+  if (err instanceof RelloError && !(err instanceof RelloUnavailableError) && !(err instanceof FarmAreaApiError)) {
+    return new FarmAreaApiError(path, err.statusCode, err.body, err);
+  }
+  return err;
+}
+function isObject(v) {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+var AnswerShapeError = class extends Error {
+};
+function bad(at, expected) {
+  throw new AnswerShapeError(`${at} is not ${expected}`);
+}
+function obj(v, at) {
+  if (!isObject(v)) bad(at, "an object");
+  return v;
+}
+function str(v, at) {
+  if (typeof v !== "string") bad(at, "a string");
+  return v;
+}
+function num(v, at) {
+  if (typeof v !== "number" || !Number.isFinite(v)) bad(at, "a number");
+  return v;
+}
+function lit(v, want, at) {
+  if (v !== want) bad(at, JSON.stringify(want));
+}
+function list(v, at, each) {
+  if (!Array.isArray(v)) bad(at, "a list");
+  for (let i = 0; i < v.length; i++) each(v[i], `${at}[${i}]`);
+  return v;
+}
+function emptyList(v, at) {
+  if (!Array.isArray(v) || v.length !== 0) bad(at, "an empty list");
+}
+function opt(o, key, at, check) {
+  if (o[key] !== void 0) check(o[key], `${at}.${key}`);
+}
+function answerHead(value) {
+  const o = obj(value, "answer");
+  lit(o.success, true, "success");
+  return o;
+}
+function checkSearch(value) {
+  const o = answerHead(value);
+  const q = obj(o.query, "query");
+  if (q.kind !== "zip" && q.kind !== "city") bad("query.kind", '"zip" or "city"');
+  str(q.value, "query.value");
+  if (o.coverage !== "loaded" && o.coverage !== "not_loaded") bad("coverage", '"loaded" or "not_loaded"');
+  list(o.results, "results", (m, at) => {
+    const r = obj(m, at);
+    str(r.zip, `${at}.zip`);
+    if (r.coverage === "not_loaded") {
+      lit(r.homes, 0, `${at}.homes`);
+    } else if (r.coverage === "loaded") {
+      str(r.label, `${at}.label`);
+      num(r.homes, `${at}.homes`);
+      num(r.ownerNamesOnRecord, `${at}.ownerNamesOnRecord`);
+    } else {
+      bad(`${at}.coverage`, '"loaded" or "not_loaded"');
+    }
+  });
+  opt(o, "zipsMatched", "answer", num);
+}
+function checkStreets(value) {
+  const o = answerHead(value);
+  str(o.zip, "zip");
+  if (o.coverage === "not_loaded") {
+    lit(o.homes, 0, "homes");
+    emptyList(o.streets, "streets");
+    return;
+  }
+  if (o.coverage !== "loaded") bad("coverage", '"loaded" or "not_loaded"');
+  num(o.homes, "homes");
+  num(o.ownerNamesOnRecord, "ownerNamesOnRecord");
+  list(o.streets, "streets", (m, at) => {
+    const s = obj(m, at);
+    str(s.streetKey, `${at}.streetKey`);
+    str(s.name, `${at}.name`);
+    num(s.homes, `${at}.homes`);
+    num(s.ownerNamesOnRecord, `${at}.ownerNamesOnRecord`);
+  });
+}
+function countBlock(v, at, extra) {
+  const b = obj(v, at);
+  num(b.n, `${at}.n`);
+  opt(b, extra, at, extra === "year" ? num : str);
+}
+function checkSummary(value) {
+  const o = answerHead(value);
+  str(o.zip, "zip");
+  if (o.coverage === "not_loaded") {
+    lit(o.homes, 0, "homes");
+    return;
+  }
+  const c = obj(o.coverage, "coverage");
+  countBlock(c.propertyTax, "coverage.propertyTax", "year");
+  countBlock(c.ownerNameAndMailing, "coverage.ownerNameAndMailing", "asOf");
+  countBlock(c.value, "coverage.value", "asOf");
+  num(o.homes, "homes");
+  list(o.reasons, "reasons", (m, at) => {
+    const r = obj(m, at);
+    str(r.key, `${at}.key`);
+    num(r.checkable, `${at}.checkable`);
+    num(r.count, `${at}.count`);
+    opt(r, "asOf", at, str);
+  });
+  const z12 = obj(o.zipMarket, "zipMarket");
+  opt(z12, "medianSale", "zipMarket", num);
+  opt(z12, "daysOnMarket", "zipMarket", num);
+  opt(z12, "asOf", "zipMarket", str);
+  opt(o, "medianValue", "answer", (v, at) => {
+    const mv = obj(v, at);
+    num(mv.value, `${at}.value`);
+    opt(mv, "asOf", at, str);
+  });
+  list(o.unknownStreetKeys, "unknownStreetKeys", str);
+}
+function farmAddress(v, at) {
+  const a = obj(v, at);
+  str(a.street, `${at}.street`);
+  opt(a, "unit", at, str);
+  str(a.city, `${at}.city`);
+  str(a.state, `${at}.state`);
+  str(a.zip, `${at}.zip`);
+}
+function farmHome(v, at) {
+  const h = obj(v, at);
+  str(h.parcelKey, `${at}.parcelKey`);
+  farmAddress(h.address, `${at}.address`);
+  opt(h, "ownerName", at, str);
+  opt(h, "mailing", at, farmAddress);
+  opt(h, "value", at, (x, a) => {
+    const val = obj(x, a);
+    num(val.amount, `${a}.amount`);
+    opt(val, "asOf", a, str);
+  });
+  opt(h, "tax", at, (x, a) => {
+    const t = obj(x, a);
+    num(t.amount, `${a}.amount`);
+    num(t.year, `${a}.year`);
+  });
+  opt(h, "ownedSince", at, (x, a) => {
+    const os = obj(x, a);
+    num(os.year, `${a}.year`);
+    str(os.source, `${a}.source`);
+  });
+  str(h.streetKey, `${at}.streetKey`);
+}
+function checkHomes(value) {
+  const o = answerHead(value);
+  str(o.zip, "zip");
+  if (o.coverage === "not_loaded") {
+    emptyList(o.homes, "homes");
+    lit(o.nextCursor, null, "nextCursor");
+    return;
+  }
+  if (o.coverage !== "loaded") bad("coverage", '"loaded" or "not_loaded"');
+  if (Array.isArray(o.homes) && o.homes.length > FARM_AREA_MAX_HOMES_PER_PAGE) {
+    throw new AnswerShapeError(`homes holds ${o.homes.length}, more than one page (${FARM_AREA_MAX_HOMES_PER_PAGE})`);
+  }
+  list(o.homes, "homes", farmHome);
+  if (o.nextCursor !== null) str(o.nextCursor, "nextCursor");
+  list(o.unknownStreetKeys, "unknownStreetKeys", str);
+}
+function assertFarmAreaAnswer(value, path, listField) {
+  try {
+    if (listField === "results") checkSearch(value);
+    else if (listField === "streets") checkStreets(value);
+    else if (listField === "homes") checkHomes(value);
+    else checkSummary(value);
+  } catch (err) {
+    if (!(err instanceof AnswerShapeError)) throw err;
+    throw new FarmAreaApiError(path, 200, value, null, `Property Engine farm-area answer unreadable (${err.message}): ${path}`);
+  }
+  return value;
+}
+
+// src/service-client.ts
 var ServiceClient = class {
   constructor(config) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
@@ -1469,6 +1788,64 @@ var ServiceClient = class {
       input,
       tenantId
     );
+  }
+  /**
+   * FARMS F-04 — `GET /api/farm-areas/search?q=` on Property Engine (bind this client to PE). `q` is a 5-digit ZIP
+   * or a city (at most FARM_AREA_MAX_QUERY_LENGTH characters); anything else throws FarmAreaLimitError before any
+   * fetch. No tenant is sent: PE reads platform-wide public records for a key holding `farm-areas:read`.
+   *
+   * GD-4829: a city spanning more than FARM_AREA_MAX_SEARCH_ZIPS ZIPs answers 200 with the first 30, and
+   * `zipsMatched` carries the true count. Check `farmAreaSearchIsPartial(answer)` and say the list is partial.
+   *
+   * A non-2xx answer throws FarmAreaApiError (`status`, PE's `code`); no HTTP answer throws RelloUnavailableError.
+   */
+  async farmAreaSearch(q) {
+    const query = assertFarmAreaQuery(q);
+    const path = `/api/farm-areas/search?q=${encodeURIComponent(query)}`;
+    const answer = await this.get(path).catch((err) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer(answer, path, "results");
+  }
+  /**
+   * FARMS F-04 — `GET /api/farm-areas/streets?zip=` on Property Engine: the ZIP's streets with their shown homes.
+   * One 5-digit ZIP; anything else throws FarmAreaLimitError before any fetch. Errors as `farmAreaSearch`.
+   */
+  async farmAreaStreets(zip) {
+    const z12 = assertFarmAreaZip(zip);
+    const path = `/api/farm-areas/streets?zip=${encodeURIComponent(z12)}`;
+    const answer = await this.get(path).catch((err) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer(answer, path, "streets");
+  }
+  /**
+   * FARMS F-04 — `POST /api/farm-areas/summary` on Property Engine: what the selected streets hold.
+   * `streetKeys`: FARM_AREA_MIN_STREETS..FARM_AREA_MAX_STREETS keys of at most FARM_AREA_MAX_STREET_KEY_LENGTH
+   * characters, the body at most FARM_AREA_MAX_BODY_BYTES: outside those throws FarmAreaLimitError before any
+   * fetch (split a larger selection). Errors as `farmAreaSearch`.
+   */
+  async farmAreaSummary(input) {
+    const body = farmAreaSummaryBody(input);
+    const path = "/api/farm-areas/summary";
+    const answer = await this.post(path, body).catch((err) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer(answer, path, null);
+  }
+  /**
+   * FARMS F-04 — `POST /api/farm-areas/homes` on Property Engine: one page of the selected streets' shown homes,
+   * at most FARM_AREA_MAX_HOMES_PER_PAGE, ordered by parcelKey. Page on with the answer's `nextCursor` (null on the
+   * last page); a cursor belongs to its own ZIP and street selection (PE answers 400 otherwise). Street and body
+   * limits as `farmAreaSummary`, checked before any fetch. Errors as `farmAreaSearch`.
+   */
+  async farmAreaHomes(input) {
+    const body = farmAreaHomesBody(input);
+    const path = "/api/farm-areas/homes";
+    const answer = await this.post(path, body).catch((err) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer(answer, path, "homes");
   }
   async request(method, path, body, tenantId) {
     const requestId = randomUUID2();
@@ -3661,7 +4038,19 @@ export {
   EMBED_TOKEN_PREFIX,
   EMBED_TOKEN_REFRESH_MESSAGE,
   EMBED_TOKEN_SCOPES,
+  FARM_AREA_ERROR_CODES,
+  FARM_AREA_MAX_BODY_BYTES,
+  FARM_AREA_MAX_CURSOR_LENGTH,
+  FARM_AREA_MAX_HOMES_PER_PAGE,
+  FARM_AREA_MAX_QUERY_LENGTH,
+  FARM_AREA_MAX_SEARCH_ZIPS,
+  FARM_AREA_MAX_STREETS,
+  FARM_AREA_MAX_STREET_KEY_LENGTH,
+  FARM_AREA_MIN_STREETS,
+  FARM_AREA_RETRY_AFTER_SECONDS,
   FEE_QUOTE_INCLUDES,
+  FarmAreaApiError,
+  FarmAreaLimitError,
   PLAN_CLASSES,
   PLAN_GRANTS_READ_ERROR_CODES,
   PLAN_SWITCH_DEDICATED_ERROR_CODES,
@@ -3743,6 +4132,7 @@ export {
   embedTokenVerifyResponseSchema,
   embedTokenVerifyValidSchema,
   extraMlosExceedQuantityErrorSchema,
+  farmAreaSearchIsPartial,
   feeChangedConflict,
   feeNotFound,
   feeQuoteIncludeParam,

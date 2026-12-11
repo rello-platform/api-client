@@ -1878,6 +1878,324 @@ interface PropertyAutofillResponseError {
 }
 type PropertyAutofillResponse = PropertyAutofillResponseSuccess | PropertyAutofillResponseError;
 
+/**
+ * Base error class for all Rello API errors.
+ */
+declare class RelloError extends Error {
+    readonly statusCode: number;
+    readonly path: string;
+    readonly requestId: string | null;
+    readonly body: unknown;
+    constructor(message: string, statusCode: number, path: string, requestId: string | null, body: unknown);
+}
+/**
+ * Thrown when the requested resource does not exist (404).
+ */
+declare class RelloNotFoundError extends RelloError {
+    constructor(path: string, requestId: string | null, body: unknown);
+}
+/**
+ * Thrown when the API key is invalid, expired, or missing (401).
+ */
+declare class RelloAuthError extends RelloError {
+    constructor(path: string, requestId: string | null, body: unknown);
+}
+/**
+ * Thrown when the API key lacks required permissions (403).
+ */
+declare class RelloForbiddenError extends RelloError {
+    constructor(path: string, requestId: string | null, body: unknown);
+}
+/**
+ * Thrown when the request is malformed or invalid (400).
+ */
+declare class RelloValidationError extends RelloError {
+    readonly details: unknown;
+    constructor(path: string, requestId: string | null, body: unknown, details?: unknown);
+}
+/**
+ * Thrown when the rate limit has been exceeded (429).
+ */
+declare class RelloRateLimitError extends RelloError {
+    readonly retryAfter: number;
+    constructor(path: string, requestId: string | null, body: unknown, retryAfter: number);
+}
+/**
+ * Thrown when Rello is unavailable — either the circuit breaker is open
+ * or all retry attempts have been exhausted.
+ */
+declare class RelloUnavailableError extends RelloError {
+    readonly retryAfter: number;
+    constructor(message: string, retryAfter: number);
+}
+/**
+ * A plan-switch route answered 4xx or 5xx (UPGRADE-TO-RELLO §D6, Platform KA prompt 1545). Thrown by
+ * `billing.previewPlanSwitch`, `billing.switchPlan` and `billing.getPlanSwitch` in place of the transport's
+ * RelloError subclass, which stays reachable as `cause` (e.g. a RelloRateLimitError's `retryAfter`).
+ *
+ *  - `status`: the HTTP status (the same number as `statusCode`).
+ *  - `body`: the answer parsed with `planSwitchErrorSchema`: a dedicated refusal exactly, or the open branch
+ *    `{ error, message?, … }` for any other code (a later one included; compare against
+ *    PLAN_SWITCH_ERROR_CODES). `null` when the answer is not a plan-switch refusal at all (an HTML 502, an
+ *    empty body, a malformed dedicated refusal): there is NO code then, and none is made up.
+ *  - `raw`: the body as received (parsed JSON, or the text when it was not JSON; null when empty).
+ *
+ * A request that got no HTTP answer (timeout, network failure, an open circuit) is NOT this error: it stays
+ * RelloUnavailableError, and for `switchPlan` it does not mean "not switched": send the same
+ * `idempotencyKey` again.
+ */
+declare class PlanSwitchApiError extends RelloError {
+    readonly status: number;
+    readonly body: PlanSwitchError | PlanSwitchOtherError | null;
+    readonly raw: unknown;
+    readonly cause: RelloError;
+    constructor(cause: RelloError, body: PlanSwitchError | PlanSwitchOtherError | null);
+}
+
+/**
+ * Property Engine's farm-area routes (FARMS-SPEC-261211 §4.2, F-P3a; Platform KA prompt 3422).
+ *
+ * Four reads PE serves to a platform key holding `farm-areas:read` (`@rello-platform/permissions`):
+ *   GET  /api/farm-areas/search?q=<ZIP or city>
+ *   GET  /api/farm-areas/streets?zip=<ZIP>
+ *   POST /api/farm-areas/summary  { zip, streetKeys[] }
+ *   POST /api/farm-areas/homes    { zip, streetKeys[], cursor? }
+ *
+ * No tenant goes to PE: these routes read platform-wide public parcel records, take no tenant from the request, and
+ * refuse an unknown body key (a `tenantId` among them) with a 400 (PE src/lib/farm-area/request.ts:4-5).
+ *
+ * Every limit below is PE's own, copied with its file and line at Property-Engine origin/main b16e93c37 (F-04, PE #205).
+ * A method refuses a request over one of them by throwing FarmAreaLimitError BEFORE any fetch, so a caller can't
+ * send more than PE takes without a visible edit (04 rule 2: a caller honours the receiving app's stated limits).
+ * If PE moves a limit, this file moves with it in the same release.
+ *
+ * Types are PE's response types, written out here (this package has no shared PE farm section to import from).
+ */
+
+/** Most street keys one summary or homes request may name. PE src/lib/farm-area/http.ts:30 `MAX_STREETS` @ b16e93c37. */
+declare const FARM_AREA_MAX_STREETS = 1000;
+/** Fewest street keys one summary or homes request may name. PE src/lib/farm-area/request.ts:16 `.min(1)` @ b16e93c37. */
+declare const FARM_AREA_MIN_STREETS = 1;
+/** Longest street key PE accepts. PE src/lib/farm-area/street-key.ts:23 `MAX_STREET_KEY_LENGTH` @ b16e93c37. */
+declare const FARM_AREA_MAX_STREET_KEY_LENGTH = 200;
+/** Largest request body PE reads, in UTF-8 bytes (413 above it). PE src/lib/farm-area/http.ts:33 `MAX_BODY_BYTES` @ b16e93c37. */
+declare const FARM_AREA_MAX_BODY_BYTES: number;
+/** Most homes one homes page returns; page on with `nextCursor`. PE src/lib/farm-area/http.ts:22 `MAX_HOMES_PER_PAGE` @ b16e93c37. */
+declare const FARM_AREA_MAX_HOMES_PER_PAGE = 500;
+/** Most ZIPs a city search returns in `results`. PE src/lib/farm-area/http.ts:36 `MAX_SEARCH_ZIPS` @ b16e93c37. */
+declare const FARM_AREA_MAX_SEARCH_ZIPS = 30;
+/** Longest search query PE accepts. PE src/lib/farm-area/request.ts:32 `.max(100)` @ b16e93c37. */
+declare const FARM_AREA_MAX_QUERY_LENGTH = 100;
+/** Longest cursor PE accepts. PE src/lib/farm-area/request.ts:24 `.max(1000)` @ b16e93c37. */
+declare const FARM_AREA_MAX_CURSOR_LENGTH = 1000;
+/** Seconds PE asks a caller to wait after a 503 DATA_UNAVAILABLE. PE src/lib/farm-area/http.ts:38 `RETRY_AFTER_SECONDS` @ b16e93c37. */
+declare const FARM_AREA_RETRY_AFTER_SECONDS = 30;
+/** PE src/lib/farm-area/http.ts:40. */
+declare const FARM_AREA_ERROR_CODES: readonly ["BAD_JSON", "PAYLOAD_TOO_LARGE", "VALIDATION_ERROR", "DATA_UNAVAILABLE", "INTERNAL_ERROR"];
+type FarmAreaErrorCode = (typeof FARM_AREA_ERROR_CODES)[number];
+/** PE src/lib/farm-area/http.ts:42. */
+interface FarmAreaErrorBody {
+    success: false;
+    code: FarmAreaErrorCode;
+    error: string;
+    field?: string;
+}
+/** PE src/app/api/farm-areas/search/route.ts:25. */
+type FarmAreaSearchResult = {
+    zip: string;
+    coverage: "not_loaded";
+    homes: 0;
+} | {
+    zip: string;
+    coverage: "loaded";
+    label: string;
+    homes: number;
+    ownerNamesOnRecord: number;
+};
+/** PE src/app/api/farm-areas/search/route.ts:29. */
+interface FarmAreaSearchResponse {
+    success: true;
+    query: {
+        kind: "zip" | "city";
+        value: string;
+    };
+    /** "not_loaded" when nothing PE holds answers the query (a city with no Utah parcel record). */
+    coverage: "loaded" | "not_loaded";
+    results: FarmAreaSearchResult[];
+    /**
+     * City queries: how many ZIPs the city spans. Only the first FARM_AREA_MAX_SEARCH_ZIPS (by ZIP) are in `results`,
+     * and PE still answers 200 (GD-4829): compare with `farmAreaSearchIsPartial`.
+     */
+    zipsMatched?: number;
+}
+/** PE src/lib/farm-area/area.ts:37. */
+interface FarmAreaStreet {
+    streetKey: string;
+    name: string;
+    homes: number;
+    ownerNamesOnRecord: number;
+}
+/** PE src/app/api/farm-areas/streets/route.ts:22. */
+type FarmAreaStreetsResponse = {
+    success: true;
+    zip: string;
+    coverage: "not_loaded";
+    homes: 0;
+    streets: [];
+} | {
+    success: true;
+    zip: string;
+    coverage: "loaded";
+    homes: number;
+    ownerNamesOnRecord: number;
+    streets: FarmAreaStreet[];
+};
+/** PE src/lib/farm-area/summary.ts:33. */
+interface FarmAreaReason {
+    key: string;
+    checkable: number;
+    count: number;
+    asOf?: string;
+}
+/** PE src/lib/farm-area/summary.ts:40. */
+interface FarmAreaSummaryCoverage {
+    propertyTax: {
+        n: number;
+        year?: number;
+    };
+    ownerNameAndMailing: {
+        n: number;
+        asOf?: string;
+    };
+    value: {
+        n: number;
+        asOf?: string;
+    };
+}
+/** PE src/lib/farm-area/summary.ts:46. */
+interface FarmAreaZipMarket {
+    medianSale?: number;
+    daysOnMarket?: number;
+    asOf?: string;
+}
+/** PE src/lib/farm-area/summary.ts:52. */
+interface FarmAreaSummaryFigures {
+    homes: number;
+    coverage: FarmAreaSummaryCoverage;
+    reasons: FarmAreaReason[];
+    zipMarket: FarmAreaZipMarket;
+    medianValue?: {
+        value: number;
+        asOf?: string;
+    };
+}
+/** PE src/app/api/farm-areas/summary/route.ts:27. */
+type FarmAreaSummaryResponse = {
+    success: true;
+    zip: string;
+    homes: 0;
+    coverage: "not_loaded";
+} | ({
+    success: true;
+    zip: string;
+    unknownStreetKeys: string[];
+} & FarmAreaSummaryFigures);
+/** PE src/lib/farm/serialize-farm-home.ts:51. */
+interface FarmAddress {
+    street: string;
+    unit?: string;
+    city: string;
+    state: string;
+    zip: string;
+}
+/**
+ * PE src/lib/farm/serialize-farm-home.ts:59 plus `streetKey` (src/lib/farm-area/area.ts:35). `ownerName` and
+ * `mailing` are absent (no key at all) where PE has none on record, a source-use rule says no names, or the mailing
+ * address is on the takedown list.
+ */
+interface FarmAreaHome {
+    parcelKey: string;
+    address: FarmAddress;
+    ownerName?: string;
+    mailing?: FarmAddress;
+    value?: {
+        amount: number;
+        asOf?: string;
+    };
+    tax?: {
+        amount: number;
+        year: number;
+    };
+    ownedSince?: {
+        year: number;
+        source: string;
+    };
+    streetKey: string;
+}
+/** PE src/app/api/farm-areas/homes/route.ts:29. */
+type FarmAreaHomesResponse = {
+    success: true;
+    zip: string;
+    coverage: "not_loaded";
+    homes: [];
+    nextCursor: null;
+} | {
+    success: true;
+    zip: string;
+    coverage: "loaded";
+    homes: FarmAreaHome[];
+    nextCursor: string | null;
+    unknownStreetKeys: string[];
+};
+/** PE src/lib/farm-area/request.ts:19 (strict: no other key). */
+interface FarmAreaSummaryRequest {
+    zip: string;
+    streetKeys: string[];
+}
+/** PE src/lib/farm-area/request.ts:21 (strict: no other key). */
+interface FarmAreaHomesRequest {
+    zip: string;
+    streetKeys: string[];
+    /** The previous page's `nextCursor`; omit (or null) for the first page. */
+    cursor?: string | null;
+}
+/**
+ * A request this client refused before sending it, because PE would refuse it: over or under one of PE's limits
+ * above, or a malformed ZIP or query. No fetch was made. `limit` is the PE constant's value where one applies.
+ */
+declare class FarmAreaLimitError extends Error {
+    readonly field: string;
+    readonly limit: number | null;
+    readonly actual: number | null;
+    constructor(message: string, field: string, limit?: number | null, actual?: number | null);
+}
+/**
+ * PE answered a farm-area request with a non-2xx status, or with a 2xx body that is not a farm-area answer.
+ * Never an empty result in place of a failed read (unknown is not absent).
+ *
+ *  - `status`: the HTTP status (200 for an unreadable 2xx body: not JSON, or not the route's answer shape).
+ *  - `code`: PE's `code` (FARM_AREA_ERROR_CODES) when a non-2xx body carries one; `null` when it does not (PE's auth
+ *    refusals, an HTML 502, an empty body), and always `null` for an unreadable 2xx. No code is made up.
+ *  - `field`: PE's `field` on a VALIDATION_ERROR, when given; always `null` for an unreadable 2xx.
+ *  - `cause`: the transport's RelloError for a non-2xx (its subclass: RelloAuthError, RelloForbiddenError …).
+ *
+ * A 503 DATA_UNAVAILABLE means PE could not read its data: nothing was counted; retry after
+ * FARM_AREA_RETRY_AFTER_SECONDS. A request that got no HTTP answer at all (timeout, network failure, open circuit)
+ * is NOT this error: it stays RelloUnavailableError.
+ */
+declare class FarmAreaApiError extends RelloError {
+    readonly status: number;
+    readonly code: string | null;
+    readonly field: string | null;
+    readonly cause: RelloError | null;
+    constructor(path: string, status: number, body: unknown, cause: RelloError | null, message?: string);
+}
+/**
+ * GD-4829: a city spanning more than FARM_AREA_MAX_SEARCH_ZIPS ZIPs answers 200 with the first 30, and `zipsMatched`
+ * carries the true count. Until PE answers 400 instead, a caller checks this and says the list is partial.
+ */
+declare function farmAreaSearchIsPartial(res: FarmAreaSearchResponse): boolean;
+
 interface ServiceClientConfig {
     /** Base URL of the target service (e.g., process.env.NEWSLETTER_STUDIO_URL). */
     baseUrl: string;
@@ -1935,6 +2253,36 @@ declare class ServiceClient {
      * CURRENT RESIDENCE only — never implies subject-property speculation.
      */
     propertyAutofill(input: PropertyAutofillRequest, tenantId: string): Promise<PropertyAutofillResponse>;
+    /**
+     * FARMS F-04 — `GET /api/farm-areas/search?q=` on Property Engine (bind this client to PE). `q` is a 5-digit ZIP
+     * or a city (at most FARM_AREA_MAX_QUERY_LENGTH characters); anything else throws FarmAreaLimitError before any
+     * fetch. No tenant is sent: PE reads platform-wide public records for a key holding `farm-areas:read`.
+     *
+     * GD-4829: a city spanning more than FARM_AREA_MAX_SEARCH_ZIPS ZIPs answers 200 with the first 30, and
+     * `zipsMatched` carries the true count. Check `farmAreaSearchIsPartial(answer)` and say the list is partial.
+     *
+     * A non-2xx answer throws FarmAreaApiError (`status`, PE's `code`); no HTTP answer throws RelloUnavailableError.
+     */
+    farmAreaSearch(q: string): Promise<FarmAreaSearchResponse>;
+    /**
+     * FARMS F-04 — `GET /api/farm-areas/streets?zip=` on Property Engine: the ZIP's streets with their shown homes.
+     * One 5-digit ZIP; anything else throws FarmAreaLimitError before any fetch. Errors as `farmAreaSearch`.
+     */
+    farmAreaStreets(zip: string): Promise<FarmAreaStreetsResponse>;
+    /**
+     * FARMS F-04 — `POST /api/farm-areas/summary` on Property Engine: what the selected streets hold.
+     * `streetKeys`: FARM_AREA_MIN_STREETS..FARM_AREA_MAX_STREETS keys of at most FARM_AREA_MAX_STREET_KEY_LENGTH
+     * characters, the body at most FARM_AREA_MAX_BODY_BYTES: outside those throws FarmAreaLimitError before any
+     * fetch (split a larger selection). Errors as `farmAreaSearch`.
+     */
+    farmAreaSummary(input: FarmAreaSummaryRequest): Promise<FarmAreaSummaryResponse>;
+    /**
+     * FARMS F-04 — `POST /api/farm-areas/homes` on Property Engine: one page of the selected streets' shown homes,
+     * at most FARM_AREA_MAX_HOMES_PER_PAGE, ordered by parcelKey. Page on with the answer's `nextCursor` (null on the
+     * last page); a cursor belongs to its own ZIP and street selection (PE answers 400 otherwise). Street and body
+     * limits as `farmAreaSummary`, checked before any fetch. Errors as `farmAreaSearch`.
+     */
+    farmAreaHomes(input: FarmAreaHomesRequest): Promise<FarmAreaHomesResponse>;
     private request;
 }
 
@@ -3091,80 +3439,6 @@ declare function runRelloPermissionSelfCheck(config: RelloPermissionSelfCheckCon
  * scope can use either this or `runRelloPermissionSelfCheck` directly.
  */
 declare function createRelloPermissionSelfCheck(config: RelloPermissionSelfCheckConfig): () => Promise<SelfCheckResult>;
-
-/**
- * Base error class for all Rello API errors.
- */
-declare class RelloError extends Error {
-    readonly statusCode: number;
-    readonly path: string;
-    readonly requestId: string | null;
-    readonly body: unknown;
-    constructor(message: string, statusCode: number, path: string, requestId: string | null, body: unknown);
-}
-/**
- * Thrown when the requested resource does not exist (404).
- */
-declare class RelloNotFoundError extends RelloError {
-    constructor(path: string, requestId: string | null, body: unknown);
-}
-/**
- * Thrown when the API key is invalid, expired, or missing (401).
- */
-declare class RelloAuthError extends RelloError {
-    constructor(path: string, requestId: string | null, body: unknown);
-}
-/**
- * Thrown when the API key lacks required permissions (403).
- */
-declare class RelloForbiddenError extends RelloError {
-    constructor(path: string, requestId: string | null, body: unknown);
-}
-/**
- * Thrown when the request is malformed or invalid (400).
- */
-declare class RelloValidationError extends RelloError {
-    readonly details: unknown;
-    constructor(path: string, requestId: string | null, body: unknown, details?: unknown);
-}
-/**
- * Thrown when the rate limit has been exceeded (429).
- */
-declare class RelloRateLimitError extends RelloError {
-    readonly retryAfter: number;
-    constructor(path: string, requestId: string | null, body: unknown, retryAfter: number);
-}
-/**
- * Thrown when Rello is unavailable — either the circuit breaker is open
- * or all retry attempts have been exhausted.
- */
-declare class RelloUnavailableError extends RelloError {
-    readonly retryAfter: number;
-    constructor(message: string, retryAfter: number);
-}
-/**
- * A plan-switch route answered 4xx or 5xx (UPGRADE-TO-RELLO §D6, Platform KA prompt 1545). Thrown by
- * `billing.previewPlanSwitch`, `billing.switchPlan` and `billing.getPlanSwitch` in place of the transport's
- * RelloError subclass, which stays reachable as `cause` (e.g. a RelloRateLimitError's `retryAfter`).
- *
- *  - `status`: the HTTP status (the same number as `statusCode`).
- *  - `body`: the answer parsed with `planSwitchErrorSchema`: a dedicated refusal exactly, or the open branch
- *    `{ error, message?, … }` for any other code (a later one included; compare against
- *    PLAN_SWITCH_ERROR_CODES). `null` when the answer is not a plan-switch refusal at all (an HTML 502, an
- *    empty body, a malformed dedicated refusal): there is NO code then, and none is made up.
- *  - `raw`: the body as received (parsed JSON, or the text when it was not JSON; null when empty).
- *
- * A request that got no HTTP answer (timeout, network failure, an open circuit) is NOT this error: it stays
- * RelloUnavailableError, and for `switchPlan` it does not mean "not switched": send the same
- * `idempotencyKey` again.
- */
-declare class PlanSwitchApiError extends RelloError {
-    readonly status: number;
-    readonly body: PlanSwitchError | PlanSwitchOtherError | null;
-    readonly raw: unknown;
-    readonly cause: RelloError;
-    constructor(cause: RelloError, body: PlanSwitchError | PlanSwitchOtherError | null);
-}
 
 interface EffectiveSettings {
     settings: Record<string, unknown>;
@@ -6220,4 +6494,4 @@ declare function createRelloClient(config?: RelloClientConfig): RelloClient;
  */
 declare function createServiceClient(config: ServiceClientConfig): ServiceClient;
 
-export { ADDON_QUANTITY_ERROR_CODES, ADDON_QUANTITY_IDEMPOTENCY_ERROR_CODES, ADDON_QUANTITY_IDEMPOTENCY_HEADER, ADDON_QUANTITY_IDEMPOTENCY_KEY_LENGTH, ADD_ONS_READ_ERROR_CODES, ADD_ON_CHARGE_ONCE_ERROR_CODES, ADD_ON_CHARGE_ONCE_IDEMPOTENCY_HEADER, ADD_ON_CHARGE_ONCE_IDEMPOTENCY_HEADER_ALIAS, ADD_ON_CHARGE_ONCE_MANUAL_REASONS, ADD_ON_START_ERROR_CODES, ADD_ON_START_IDEMPOTENCY_HEADER, ADD_ON_START_REQUIRES_PAYMENT_METHOD, type AddOnChargeOnceAnswer, type AddOnChargeOnceCharged, type AddOnChargeOnceDeclined, type AddOnChargeOnceError, type AddOnChargeOnceErrorCode, type AddOnChargeOnceManual, type AddOnChargeOnceManualReason, type AddOnChargeOnceQuery, type AddOnChargeOnceRequest, type AddOnChargeOnceUnknown, type AddOnNotUsableOnPlanError, type AddOnOneTimePrice, type AddOnQuantityError, type AddOnQuantityErrorCode, type AddOnQuantityIdempotencyErrorCode, type AddOnQuantityOtherError, type AddOnQuantityRequest, type AddOnQuantityResponse, type AddOnStartCardReturn, type AddOnStartError, type AddOnStartErrorCode, type AddOnStartRequest, type AddOnStartRequiresPaymentMethod, type AddOnStartResponse, type AddOnStartResult, type AddOnUnitPrice, type AddOnsReadError, type AddOnsReadErrorCode, type AddressNormalizeFreeFormInput, type AddressNormalizeMatchedBy, type AddressNormalizePreSplitInput, type AddressNormalizeRequest, type AddressNormalizeResponse, AdminResource, type Agent, type AgentProvisionPayload, type AlreadyMember, type AppInfo, AuthResource, type BatchTagsResult, type BillingStatus, type BusinessIndustry, type BusinessType, type CachedKey, type CallerTenantScope, type CanSendInput, type CanSendResult, type ChargeConflict, type CheckoutInput, type CompanySetupFeeFact, type ContextCacheResponse, type ConversionScore, type CreateActivityInput, type CreateEventInput, type CreateLeadInput, type CreateSegmentInput, EMBED_SESSION_EXPIRED_MESSAGE, EMBED_SURFACES, EMBED_SURFACE_SCOPE, EMBED_TOKEN_AUDIENCE, EMBED_TOKEN_ERRORS, EMBED_TOKEN_ERROR_STATUS, EMBED_TOKEN_INVALID_REASONS, EMBED_TOKEN_MESSAGE, EMBED_TOKEN_PREFIX, EMBED_TOKEN_REFRESH_MESSAGE, EMBED_TOKEN_SCOPES, type EffectiveSettings, type EmbedSurface, type EmbedTokenErrorCode, type EmbedTokenInvalidReason, type EmbedTokenMintRequest, type EmbedTokenMintResponse, type EmbedTokenScope, type EmbedTokenVerifyInvalid, type EmbedTokenVerifyRequest, type EmbedTokenVerifyResponse, type EmbedTokenVerifyValid, type EmitSignalBatchResult, type EmitSignalInput, type EnrollFlowInput, type EnrollJourneyInput, type Enrollment, type EntitlementResult, type EntityType, type Event, type ExtraMlosExceedQuantityError, FEE_QUOTE_INCLUDES, type FeeChangedConflict, type FeeNotFound, type FeeQuoteInclude, type FeeSlugQuery, type FindByTagsInput, type FindByTagsResult, type ImplicitApiKeyUse, type InternalError, type Journey, type JourneyListParams, type Lead, type LeadShare, type LeadShareLead, type LeadShareOwner, type LeadSharesListParams, type LeadsPage, type LicensedAgentMatchCandidate, type LicensedAgentMatchConfidence, type LicensedAgentMatchInput, type LicensedAgentMatchLicenseStatus, type LicensedAgentMatchRequest, type LicensedAgentMatchResponse, type LicensedAgentMatchResult, type ListLeadsParams, type LogAiUsageInput, type LogAiUsageResponse, type LoginQuantityNeeded, type LoginlessAgentCreateRequest, type LoginlessAgentCreateResponse, type LoginlessAgentRemoveRequest, type LoginlessAgentRemoveResponse, type MembersExceedQuantityError, type MembersExceedTargetError, type MiloContentInput, type MiloContentResponse, type MiloOptimizationInput, type MiloOptimizationResponse, type NurtureDecision, type NurtureDecisionParams, type OfflineInteractionResponse, type OneTimeFeeQuote, PLAN_CLASSES, PLAN_GRANTS_READ_ERROR_CODES, PLAN_SWITCH_DEDICATED_ERROR_CODES, PLAN_SWITCH_ERROR_CODES, PLAN_SWITCH_INTERVALS, PLAN_SWITCH_KEEP_ADDONS, PLAN_SWITCH_PROMOTION_CODE_MAX_LENGTH, PLAN_SWITCH_UNIT_B_ERROR_CODES, PLAN_TRIAL_START_ERROR_CODES, PREVIEW_STALE_REASONS, PROPERTY_AUTOFILL_FIELD_KEYS, PUBLIC_CHECKOUT_ADDON_ERROR_CODES, PUBLIC_CHECKOUT_ADDON_ERROR_STATUS, PUBLIC_CHECKOUT_ADDON_KEYS, PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY, PUBLIC_CHECKOUT_CYR_QUANTITY, PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY, type PlanClass, type PlanGrantsReadError, type PlanGrantsReadErrorCode, type PlanGrantsReadResponse, PlanSwitchApiError, type PlanSwitchAppliedResponse, type PlanSwitchApps, type PlanSwitchError, type PlanSwitchErrorCode, type PlanSwitchInterval, type PlanSwitchKeepAddOn, type PlanSwitchOpenResponse, type PlanSwitchOperationResponse, type PlanSwitchOperationStatus, type PlanSwitchOtherError, type PlanSwitchPreviewLine, type PlanSwitchPreviewPromotion, type PlanSwitchPreviewQuery, type PlanSwitchPreviewResponse, type PlanSwitchPreviewSubscription, type PlanSwitchPromotionCouponTerms, type PlanSwitchRequest, type PlanSwitchRequestParsed, type PlanSwitchResponse, type PlanSwitchStep, type PlanSwitchStepState, type PlanSwitchUnitBErrorCode, type PlanTrialActiveError, type PlanTrialStartError, type PlanTrialStartErrorCode, type PlanTrialStartRequest, type PlanTrialStartResponse, type PlanTrialState, type PlatformCaller, type PlatformKeyUsageConfig, type PlatformKeyValidator, type PlatformKeyValidatorConfig, type PreviewStaleError, type PreviewStaleReason, type PropertyAutofillAttomSummary, type PropertyAutofillFieldKey, type PropertyAutofillFieldShape, type PropertyAutofillFreeFormInput, type PropertyAutofillListing, type PropertyAutofillPreSplitInput, type PropertyAutofillPropertyStatus, type PropertyAutofillPropertyType, type PropertyAutofillRequest, type PropertyAutofillResponse, type PropertyAutofillResponseError, type PropertyAutofillResponseSuccess, type ProvisionedAgent, type PublicCheckoutAddOn, type PublicCheckoutAddOnErrorCode, type PublicCheckoutAddOnKey, type PublicCheckoutErrorBody, type PublicCheckoutPricingAddOn, type PublicCheckoutRequest, type PublicPricingCompanyPaidTextingSetup, type PublicPricingPlanCompanySetup, RATE_CHECK_ACTION_IDEMPOTENCY_HEADER, RATE_CHECK_ACTION_REPLAYED_HEADER, RATE_CHECK_AGENT_NAME_MAX, RATE_CHECK_REPLY_WORDS_MAX, RATE_CHECK_THREAD_MAX, ROSTER_ERROR_CODES, type RateCheckActionError, type RateCheckAgentNameAnswer, type RateCheckAgentNameRequest, type RateCheckChangedEvent, type RateCheckChargeStatus, type RateCheckOccupancy, type RateCheckPricingOutcome, type RateCheckProperty, type RateCheckReason, type RateCheckReleaseAnswer, type RateCheckReleaseRequest, type RateCheckReplyAnswer, type RateCheckReplyRequest, type RateCheckScenario, type RateCheckSessionState, type RateCheckSnapshot, type RateCheckTaskState, type RateCheckTextFeeQuote, type RateCheckThreadItem, type RateCheckThreadKind, type RateCheckUsageChangedEvent, type RateCheckUsageCharge, type RateCheckUsageSnapshot, type RecordOfflineInteractionInput, type RegistrationConflict, RelloAuthError, RelloClient, type RelloClientConfig, RelloError, RelloForbiddenError, RelloNotFoundError, type RelloPermissionSelfCheckConfig, RelloRateLimitError, RelloUnavailableError, RelloValidationError, type ReportIngestInput, type RosterError, type RosterErrorCode, type RosterErrorParsed, type Segment, type SegmentRules, type SelfCheckResult, type ServiceBearerGuardConfig, ServiceClient, type ServiceClientConfig, type SetupChargeChangedEvent, type SetupChargeEnvelope, type SetupChargeRequest, type SetupChargeStatus, type SetupFeeQuoteWithIncludes, type SignatureQuantityNeeded, type SmsOtpRequest, type SmsRegistrationChangedEvent, type SmsRegistrationEnvelope, type SmsRegistrationRequest, type SmsRegistrationStatus, type SwitchInProgressError, TEAM_LOGIN_ADD_ON_CATALOG_KEYS, TENANT_ADD_ON_STATUSES, type Tag, type TagSearchParams, type TagsListParams, type TeamAgent, type TeamLoginAddOnCatalogKey, type TeamLoginRosterMember, type TeamLoginRosterQuery, type TeamLoginRosterResponse, type TeamMemberCreateRequest, type TeamMemberCreateResponse, type TeamMemberRemoveRequest, type TeamMemberRemoveResponse, type TeamMemberSignInLinkRequest, type TeamMemberSignInLinkResponse, type TeamStats, type TenantAppAccessResponse, type TenantCyrState, type TenantDisablePayload, type TenantEnablePayload, type TenantPlanGrants, type TenantProvisioningPayload, USAGE_MAX_PENDING_KEYS, type UpdateAgentInput, type UpdateLeadInput, type UsageFlushOutcome, type UsageFlushResult, type UsageInput, type V1AddOnRead, type V1AddOnTenantSubscription, type V1AddOnsReadResponse, type V1TenantMatchError, V1_TENANT_MATCH_ERRORS, type ValidateCallOptions, type ValidateSessionError, type ValidateSessionInput, type ValidateSessionResponse, type ValidatedTenant, type ValidatedUser, type ValidatorNullReason, type ValidatorNullReport, addOnChargeOnceAnswerSchema, addOnChargeOnceChargedSchema, addOnChargeOnceDeclinedSchema, addOnChargeOnceErrorSchema, addOnChargeOnceManualSchema, addOnChargeOnceQuerySchema, addOnChargeOnceRequestIdSchema, addOnChargeOnceRequestSchema, addOnChargeOnceUnknownSchema, addOnNotUsableOnPlanErrorSchema, addOnOneTimePriceSchema, addOnQuantityErrorSchema, addOnQuantityOtherErrorSchema, addOnQuantityRequestSchema, addOnQuantityResponseSchema, addOnStartCardReturnSchema, addOnStartErrorSchema, addOnStartRequestSchema, addOnStartRequiresPaymentMethodSchema, addOnStartResponseSchema, addOnStartResultSchema, addOnUnitPriceSchema, addOnsReadErrorSchema, agentProvisionPayloadSchema, alreadyMemberSchema, appNotEnabledForTenantError, businessIndustry, businessType, callerHasPermission, callerTenantScope, chargeConflict, companySetupFeeFact, createPlatformKeyValidator, createRelloClient, createRelloPermissionSelfCheck, createServiceBearerGuard, createServiceClient, embedTokenMintRequestSchema, embedTokenMintResponseSchema, embedTokenVerifyInvalidSchema, embedTokenVerifyRequestSchema, embedTokenVerifyResponseSchema, embedTokenVerifyValidSchema, extraMlosExceedQuantityErrorSchema, feeChangedConflict, feeNotFound, feeQuoteIncludeParam, feeQuoteIncludes, feeSlugQuery, getHarvestHomeBaseUrl, getImplicitApiKeyCount, getImplicitApiKeyUses, getMiloBaseUrl, getOvenBaseUrl, getPathfinderProBaseUrl, getPropertyEngineBaseUrl, getPropertyEngineHeaders, getRelloBaseUrl, hasPropertyEngineCredentials, internalError, isAddOnNotUsableOnPlanError, isExtraMlosExceedQuantityError, isInAnchorWindow, isMembersExceedQuantityError, isMembersExceedTargetError, isPlanClass, isPlanTrialActiveError, isRosterErrorCode, loginQuantityNeededSchema, loginlessAgentCreateRequestSchema, loginlessAgentCreateResponseSchema, loginlessAgentRemoveRequestSchema, loginlessAgentRemoveResponseSchema, membersExceedQuantityErrorSchema, membersExceedTargetErrorSchema, oneTimeFeeQuote, parseAgentPayload, parseTenantPayload, planGrantsReadErrorSchema, planGrantsReadResponseSchema, planSwitchAppliedResponseSchema, planSwitchErrorSchema, planSwitchOpenResponseSchema, planSwitchOperationResponseSchema, planSwitchOtherErrorSchema, planSwitchPreviewLineSchema, planSwitchPreviewQuerySchema, planSwitchPreviewResponseSchema, planSwitchPreviewSubscriptionSchema, planSwitchRequestSchema, planSwitchResponseSchema, planSwitchStepSchema, planTrialActiveErrorSchema, planTrialStartErrorSchema, planTrialStartRequestSchema, planTrialStartResponseSchema, planTrialStateSchema, previewStaleErrorSchema, provisionedAgentSchema, publicCheckoutAddOnIssueCode, publicCheckoutAddOnSchema, publicCheckoutPricingAddOnSchema, publicCheckoutRequestSchema, publicPricingCompanyPaidTextingSetupSchema, publicPricingPlanCompanySetupSchema, quoteVersion, rateCheckActionErrorSchema, rateCheckActionIdempotencyKeySchema, rateCheckAgentNameAnswerSchema, rateCheckAgentNameRequestSchema, rateCheckChangedEvent, rateCheckChargeStatus, rateCheckDeliveryReasonSchema, rateCheckDeliverySchema, rateCheckMonth, rateCheckOccupancy, rateCheckPricingOutcome, rateCheckProperty, rateCheckReason, rateCheckReleaseAnswerSchema, rateCheckReleaseRequestSchema, rateCheckReplyAnswerSchema, rateCheckReplyRequestSchema, rateCheckScenario, rateCheckSessionState, rateCheckSnapshot, rateCheckTaskState, rateCheckTaskStateSchema, rateCheckTextFeeQuote, rateCheckThreadItem, rateCheckThreadKind, rateCheckUsageChangedEvent, rateCheckUsageCharge, rateCheckUsageSnapshot, registrationConflict, resetImplicitApiKeyUses, rosterErrorSchema, runRelloPermissionSelfCheck, setupChargeChangedEvent, setupChargeEnvelope, setupChargeRequest, setupChargeStatus, setupFeeQuoteWithIncludes, signatureQuantityNeededSchema, smsOtpRequest, smsRegistrationChangedEvent, smsRegistrationEnvelope, smsRegistrationRequest, smsRegistrationStatus, switchInProgressErrorSchema, teamLoginAddOnCatalogKeySchema, teamLoginRosterMemberSchema, teamLoginRosterQuerySchema, teamLoginRosterResponseSchema, teamMemberCreateRequestSchema, teamMemberCreateResponseSchema, teamMemberRemoveRequestSchema, teamMemberRemoveResponseSchema, teamMemberSignInLinkRequestSchema, teamMemberSignInLinkResponseSchema, tenantAppAccessResponseSchema, tenantCyrStateSchema, tenantDisablePayloadSchema, tenantEnablePayloadSchema, tenantPlanGrantsSchema, tenantProvisioningPayloadSchema, v1AddOnReadSchema, v1AddOnTenantSubscriptionSchema, v1AddOnsReadResponseSchema, v1TenantMatchErrorSchema };
+export { ADDON_QUANTITY_ERROR_CODES, ADDON_QUANTITY_IDEMPOTENCY_ERROR_CODES, ADDON_QUANTITY_IDEMPOTENCY_HEADER, ADDON_QUANTITY_IDEMPOTENCY_KEY_LENGTH, ADD_ONS_READ_ERROR_CODES, ADD_ON_CHARGE_ONCE_ERROR_CODES, ADD_ON_CHARGE_ONCE_IDEMPOTENCY_HEADER, ADD_ON_CHARGE_ONCE_IDEMPOTENCY_HEADER_ALIAS, ADD_ON_CHARGE_ONCE_MANUAL_REASONS, ADD_ON_START_ERROR_CODES, ADD_ON_START_IDEMPOTENCY_HEADER, ADD_ON_START_REQUIRES_PAYMENT_METHOD, type AddOnChargeOnceAnswer, type AddOnChargeOnceCharged, type AddOnChargeOnceDeclined, type AddOnChargeOnceError, type AddOnChargeOnceErrorCode, type AddOnChargeOnceManual, type AddOnChargeOnceManualReason, type AddOnChargeOnceQuery, type AddOnChargeOnceRequest, type AddOnChargeOnceUnknown, type AddOnNotUsableOnPlanError, type AddOnOneTimePrice, type AddOnQuantityError, type AddOnQuantityErrorCode, type AddOnQuantityIdempotencyErrorCode, type AddOnQuantityOtherError, type AddOnQuantityRequest, type AddOnQuantityResponse, type AddOnStartCardReturn, type AddOnStartError, type AddOnStartErrorCode, type AddOnStartRequest, type AddOnStartRequiresPaymentMethod, type AddOnStartResponse, type AddOnStartResult, type AddOnUnitPrice, type AddOnsReadError, type AddOnsReadErrorCode, type AddressNormalizeFreeFormInput, type AddressNormalizeMatchedBy, type AddressNormalizePreSplitInput, type AddressNormalizeRequest, type AddressNormalizeResponse, AdminResource, type Agent, type AgentProvisionPayload, type AlreadyMember, type AppInfo, AuthResource, type BatchTagsResult, type BillingStatus, type BusinessIndustry, type BusinessType, type CachedKey, type CallerTenantScope, type CanSendInput, type CanSendResult, type ChargeConflict, type CheckoutInput, type CompanySetupFeeFact, type ContextCacheResponse, type ConversionScore, type CreateActivityInput, type CreateEventInput, type CreateLeadInput, type CreateSegmentInput, EMBED_SESSION_EXPIRED_MESSAGE, EMBED_SURFACES, EMBED_SURFACE_SCOPE, EMBED_TOKEN_AUDIENCE, EMBED_TOKEN_ERRORS, EMBED_TOKEN_ERROR_STATUS, EMBED_TOKEN_INVALID_REASONS, EMBED_TOKEN_MESSAGE, EMBED_TOKEN_PREFIX, EMBED_TOKEN_REFRESH_MESSAGE, EMBED_TOKEN_SCOPES, type EffectiveSettings, type EmbedSurface, type EmbedTokenErrorCode, type EmbedTokenInvalidReason, type EmbedTokenMintRequest, type EmbedTokenMintResponse, type EmbedTokenScope, type EmbedTokenVerifyInvalid, type EmbedTokenVerifyRequest, type EmbedTokenVerifyResponse, type EmbedTokenVerifyValid, type EmitSignalBatchResult, type EmitSignalInput, type EnrollFlowInput, type EnrollJourneyInput, type Enrollment, type EntitlementResult, type EntityType, type Event, type ExtraMlosExceedQuantityError, FARM_AREA_ERROR_CODES, FARM_AREA_MAX_BODY_BYTES, FARM_AREA_MAX_CURSOR_LENGTH, FARM_AREA_MAX_HOMES_PER_PAGE, FARM_AREA_MAX_QUERY_LENGTH, FARM_AREA_MAX_SEARCH_ZIPS, FARM_AREA_MAX_STREETS, FARM_AREA_MAX_STREET_KEY_LENGTH, FARM_AREA_MIN_STREETS, FARM_AREA_RETRY_AFTER_SECONDS, FEE_QUOTE_INCLUDES, type FarmAddress, FarmAreaApiError, type FarmAreaErrorBody, type FarmAreaErrorCode, type FarmAreaHome, type FarmAreaHomesRequest, type FarmAreaHomesResponse, FarmAreaLimitError, type FarmAreaReason, type FarmAreaSearchResponse, type FarmAreaSearchResult, type FarmAreaStreet, type FarmAreaStreetsResponse, type FarmAreaSummaryCoverage, type FarmAreaSummaryFigures, type FarmAreaSummaryRequest, type FarmAreaSummaryResponse, type FarmAreaZipMarket, type FeeChangedConflict, type FeeNotFound, type FeeQuoteInclude, type FeeSlugQuery, type FindByTagsInput, type FindByTagsResult, type ImplicitApiKeyUse, type InternalError, type Journey, type JourneyListParams, type Lead, type LeadShare, type LeadShareLead, type LeadShareOwner, type LeadSharesListParams, type LeadsPage, type LicensedAgentMatchCandidate, type LicensedAgentMatchConfidence, type LicensedAgentMatchInput, type LicensedAgentMatchLicenseStatus, type LicensedAgentMatchRequest, type LicensedAgentMatchResponse, type LicensedAgentMatchResult, type ListLeadsParams, type LogAiUsageInput, type LogAiUsageResponse, type LoginQuantityNeeded, type LoginlessAgentCreateRequest, type LoginlessAgentCreateResponse, type LoginlessAgentRemoveRequest, type LoginlessAgentRemoveResponse, type MembersExceedQuantityError, type MembersExceedTargetError, type MiloContentInput, type MiloContentResponse, type MiloOptimizationInput, type MiloOptimizationResponse, type NurtureDecision, type NurtureDecisionParams, type OfflineInteractionResponse, type OneTimeFeeQuote, PLAN_CLASSES, PLAN_GRANTS_READ_ERROR_CODES, PLAN_SWITCH_DEDICATED_ERROR_CODES, PLAN_SWITCH_ERROR_CODES, PLAN_SWITCH_INTERVALS, PLAN_SWITCH_KEEP_ADDONS, PLAN_SWITCH_PROMOTION_CODE_MAX_LENGTH, PLAN_SWITCH_UNIT_B_ERROR_CODES, PLAN_TRIAL_START_ERROR_CODES, PREVIEW_STALE_REASONS, PROPERTY_AUTOFILL_FIELD_KEYS, PUBLIC_CHECKOUT_ADDON_ERROR_CODES, PUBLIC_CHECKOUT_ADDON_ERROR_STATUS, PUBLIC_CHECKOUT_ADDON_KEYS, PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY, PUBLIC_CHECKOUT_CYR_QUANTITY, PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY, type PlanClass, type PlanGrantsReadError, type PlanGrantsReadErrorCode, type PlanGrantsReadResponse, PlanSwitchApiError, type PlanSwitchAppliedResponse, type PlanSwitchApps, type PlanSwitchError, type PlanSwitchErrorCode, type PlanSwitchInterval, type PlanSwitchKeepAddOn, type PlanSwitchOpenResponse, type PlanSwitchOperationResponse, type PlanSwitchOperationStatus, type PlanSwitchOtherError, type PlanSwitchPreviewLine, type PlanSwitchPreviewPromotion, type PlanSwitchPreviewQuery, type PlanSwitchPreviewResponse, type PlanSwitchPreviewSubscription, type PlanSwitchPromotionCouponTerms, type PlanSwitchRequest, type PlanSwitchRequestParsed, type PlanSwitchResponse, type PlanSwitchStep, type PlanSwitchStepState, type PlanSwitchUnitBErrorCode, type PlanTrialActiveError, type PlanTrialStartError, type PlanTrialStartErrorCode, type PlanTrialStartRequest, type PlanTrialStartResponse, type PlanTrialState, type PlatformCaller, type PlatformKeyUsageConfig, type PlatformKeyValidator, type PlatformKeyValidatorConfig, type PreviewStaleError, type PreviewStaleReason, type PropertyAutofillAttomSummary, type PropertyAutofillFieldKey, type PropertyAutofillFieldShape, type PropertyAutofillFreeFormInput, type PropertyAutofillListing, type PropertyAutofillPreSplitInput, type PropertyAutofillPropertyStatus, type PropertyAutofillPropertyType, type PropertyAutofillRequest, type PropertyAutofillResponse, type PropertyAutofillResponseError, type PropertyAutofillResponseSuccess, type ProvisionedAgent, type PublicCheckoutAddOn, type PublicCheckoutAddOnErrorCode, type PublicCheckoutAddOnKey, type PublicCheckoutErrorBody, type PublicCheckoutPricingAddOn, type PublicCheckoutRequest, type PublicPricingCompanyPaidTextingSetup, type PublicPricingPlanCompanySetup, RATE_CHECK_ACTION_IDEMPOTENCY_HEADER, RATE_CHECK_ACTION_REPLAYED_HEADER, RATE_CHECK_AGENT_NAME_MAX, RATE_CHECK_REPLY_WORDS_MAX, RATE_CHECK_THREAD_MAX, ROSTER_ERROR_CODES, type RateCheckActionError, type RateCheckAgentNameAnswer, type RateCheckAgentNameRequest, type RateCheckChangedEvent, type RateCheckChargeStatus, type RateCheckOccupancy, type RateCheckPricingOutcome, type RateCheckProperty, type RateCheckReason, type RateCheckReleaseAnswer, type RateCheckReleaseRequest, type RateCheckReplyAnswer, type RateCheckReplyRequest, type RateCheckScenario, type RateCheckSessionState, type RateCheckSnapshot, type RateCheckTaskState, type RateCheckTextFeeQuote, type RateCheckThreadItem, type RateCheckThreadKind, type RateCheckUsageChangedEvent, type RateCheckUsageCharge, type RateCheckUsageSnapshot, type RecordOfflineInteractionInput, type RegistrationConflict, RelloAuthError, RelloClient, type RelloClientConfig, RelloError, RelloForbiddenError, RelloNotFoundError, type RelloPermissionSelfCheckConfig, RelloRateLimitError, RelloUnavailableError, RelloValidationError, type ReportIngestInput, type RosterError, type RosterErrorCode, type RosterErrorParsed, type Segment, type SegmentRules, type SelfCheckResult, type ServiceBearerGuardConfig, ServiceClient, type ServiceClientConfig, type SetupChargeChangedEvent, type SetupChargeEnvelope, type SetupChargeRequest, type SetupChargeStatus, type SetupFeeQuoteWithIncludes, type SignatureQuantityNeeded, type SmsOtpRequest, type SmsRegistrationChangedEvent, type SmsRegistrationEnvelope, type SmsRegistrationRequest, type SmsRegistrationStatus, type SwitchInProgressError, TEAM_LOGIN_ADD_ON_CATALOG_KEYS, TENANT_ADD_ON_STATUSES, type Tag, type TagSearchParams, type TagsListParams, type TeamAgent, type TeamLoginAddOnCatalogKey, type TeamLoginRosterMember, type TeamLoginRosterQuery, type TeamLoginRosterResponse, type TeamMemberCreateRequest, type TeamMemberCreateResponse, type TeamMemberRemoveRequest, type TeamMemberRemoveResponse, type TeamMemberSignInLinkRequest, type TeamMemberSignInLinkResponse, type TeamStats, type TenantAppAccessResponse, type TenantCyrState, type TenantDisablePayload, type TenantEnablePayload, type TenantPlanGrants, type TenantProvisioningPayload, USAGE_MAX_PENDING_KEYS, type UpdateAgentInput, type UpdateLeadInput, type UsageFlushOutcome, type UsageFlushResult, type UsageInput, type V1AddOnRead, type V1AddOnTenantSubscription, type V1AddOnsReadResponse, type V1TenantMatchError, V1_TENANT_MATCH_ERRORS, type ValidateCallOptions, type ValidateSessionError, type ValidateSessionInput, type ValidateSessionResponse, type ValidatedTenant, type ValidatedUser, type ValidatorNullReason, type ValidatorNullReport, addOnChargeOnceAnswerSchema, addOnChargeOnceChargedSchema, addOnChargeOnceDeclinedSchema, addOnChargeOnceErrorSchema, addOnChargeOnceManualSchema, addOnChargeOnceQuerySchema, addOnChargeOnceRequestIdSchema, addOnChargeOnceRequestSchema, addOnChargeOnceUnknownSchema, addOnNotUsableOnPlanErrorSchema, addOnOneTimePriceSchema, addOnQuantityErrorSchema, addOnQuantityOtherErrorSchema, addOnQuantityRequestSchema, addOnQuantityResponseSchema, addOnStartCardReturnSchema, addOnStartErrorSchema, addOnStartRequestSchema, addOnStartRequiresPaymentMethodSchema, addOnStartResponseSchema, addOnStartResultSchema, addOnUnitPriceSchema, addOnsReadErrorSchema, agentProvisionPayloadSchema, alreadyMemberSchema, appNotEnabledForTenantError, businessIndustry, businessType, callerHasPermission, callerTenantScope, chargeConflict, companySetupFeeFact, createPlatformKeyValidator, createRelloClient, createRelloPermissionSelfCheck, createServiceBearerGuard, createServiceClient, embedTokenMintRequestSchema, embedTokenMintResponseSchema, embedTokenVerifyInvalidSchema, embedTokenVerifyRequestSchema, embedTokenVerifyResponseSchema, embedTokenVerifyValidSchema, extraMlosExceedQuantityErrorSchema, farmAreaSearchIsPartial, feeChangedConflict, feeNotFound, feeQuoteIncludeParam, feeQuoteIncludes, feeSlugQuery, getHarvestHomeBaseUrl, getImplicitApiKeyCount, getImplicitApiKeyUses, getMiloBaseUrl, getOvenBaseUrl, getPathfinderProBaseUrl, getPropertyEngineBaseUrl, getPropertyEngineHeaders, getRelloBaseUrl, hasPropertyEngineCredentials, internalError, isAddOnNotUsableOnPlanError, isExtraMlosExceedQuantityError, isInAnchorWindow, isMembersExceedQuantityError, isMembersExceedTargetError, isPlanClass, isPlanTrialActiveError, isRosterErrorCode, loginQuantityNeededSchema, loginlessAgentCreateRequestSchema, loginlessAgentCreateResponseSchema, loginlessAgentRemoveRequestSchema, loginlessAgentRemoveResponseSchema, membersExceedQuantityErrorSchema, membersExceedTargetErrorSchema, oneTimeFeeQuote, parseAgentPayload, parseTenantPayload, planGrantsReadErrorSchema, planGrantsReadResponseSchema, planSwitchAppliedResponseSchema, planSwitchErrorSchema, planSwitchOpenResponseSchema, planSwitchOperationResponseSchema, planSwitchOtherErrorSchema, planSwitchPreviewLineSchema, planSwitchPreviewQuerySchema, planSwitchPreviewResponseSchema, planSwitchPreviewSubscriptionSchema, planSwitchRequestSchema, planSwitchResponseSchema, planSwitchStepSchema, planTrialActiveErrorSchema, planTrialStartErrorSchema, planTrialStartRequestSchema, planTrialStartResponseSchema, planTrialStateSchema, previewStaleErrorSchema, provisionedAgentSchema, publicCheckoutAddOnIssueCode, publicCheckoutAddOnSchema, publicCheckoutPricingAddOnSchema, publicCheckoutRequestSchema, publicPricingCompanyPaidTextingSetupSchema, publicPricingPlanCompanySetupSchema, quoteVersion, rateCheckActionErrorSchema, rateCheckActionIdempotencyKeySchema, rateCheckAgentNameAnswerSchema, rateCheckAgentNameRequestSchema, rateCheckChangedEvent, rateCheckChargeStatus, rateCheckDeliveryReasonSchema, rateCheckDeliverySchema, rateCheckMonth, rateCheckOccupancy, rateCheckPricingOutcome, rateCheckProperty, rateCheckReason, rateCheckReleaseAnswerSchema, rateCheckReleaseRequestSchema, rateCheckReplyAnswerSchema, rateCheckReplyRequestSchema, rateCheckScenario, rateCheckSessionState, rateCheckSnapshot, rateCheckTaskState, rateCheckTaskStateSchema, rateCheckTextFeeQuote, rateCheckThreadItem, rateCheckThreadKind, rateCheckUsageChangedEvent, rateCheckUsageCharge, rateCheckUsageSnapshot, registrationConflict, resetImplicitApiKeyUses, rosterErrorSchema, runRelloPermissionSelfCheck, setupChargeChangedEvent, setupChargeEnvelope, setupChargeRequest, setupChargeStatus, setupFeeQuoteWithIncludes, signatureQuantityNeededSchema, smsOtpRequest, smsRegistrationChangedEvent, smsRegistrationEnvelope, smsRegistrationRequest, smsRegistrationStatus, switchInProgressErrorSchema, teamLoginAddOnCatalogKeySchema, teamLoginRosterMemberSchema, teamLoginRosterQuerySchema, teamLoginRosterResponseSchema, teamMemberCreateRequestSchema, teamMemberCreateResponseSchema, teamMemberRemoveRequestSchema, teamMemberRemoveResponseSchema, teamMemberSignInLinkRequestSchema, teamMemberSignInLinkResponseSchema, tenantAppAccessResponseSchema, tenantCyrStateSchema, tenantDisablePayloadSchema, tenantEnablePayloadSchema, tenantPlanGrantsSchema, tenantProvisioningPayloadSchema, v1AddOnReadSchema, v1AddOnTenantSubscriptionSchema, v1AddOnsReadResponseSchema, v1TenantMatchErrorSchema };

@@ -6,6 +6,26 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.61.0 — 2026-12-11
+
+### Added — Property Engine's farm-area routes, each carrying PE's own limits (FARMS F-P3a, Platform KA 3422)
+
+Additive: no existing export, type or method changes. For Rello's "Find a farm" and "Review & buy" (FARMS F-07, HOME INSIGHT KA). The routes are PE #205 (F-04, b16e93c37).
+
+- Four `ServiceClient` methods (bind the client to Property Engine; the caller's platform key, which needs `farm-areas:read`). None takes a tenant: PE reads platform-wide public parcel records and refuses an unknown body key, a `tenantId` among them.
+  - `farmAreaSearch(q)` → `GET /api/farm-areas/search?q=` (a 5-digit ZIP or a city).
+  - `farmAreaStreets(zip)` → `GET /api/farm-areas/streets?zip=`.
+  - `farmAreaSummary({ zip, streetKeys })` → `POST /api/farm-areas/summary`.
+  - `farmAreaHomes({ zip, streetKeys, cursor? })` → `POST /api/farm-areas/homes`, one page of at most 500, `nextCursor` until the last.
+- PE's limits as constants, each citing its PE file and line at b16e93c37: `FARM_AREA_MAX_STREETS` (1000), `FARM_AREA_MIN_STREETS` (1), `FARM_AREA_MAX_STREET_KEY_LENGTH` (200), `FARM_AREA_MAX_BODY_BYTES` (262144), `FARM_AREA_MAX_HOMES_PER_PAGE` (500), `FARM_AREA_MAX_SEARCH_ZIPS` (30), `FARM_AREA_MAX_QUERY_LENGTH` (100), `FARM_AREA_MAX_CURSOR_LENGTH` (1000), `FARM_AREA_RETRY_AFTER_SECONDS` (30), `FARM_AREA_ERROR_CODES`.
+- A request over or under one of them throws `FarmAreaLimitError` (`field`, `limit`, `actual`) before any fetch. Split a selection over 1000 streets.
+- A non-2xx answer throws `FarmAreaApiError`: `status`, PE's `code` (null when the body has none, e.g. an auth refusal), `field`, and the transport error as `cause`. No HTTP answer at all stays `RelloUnavailableError`.
+- A 2xx is returned only when the whole answer is the route's shape at PE b16e93c37 (AUDIT 242 GD-4853): the loaded / not_loaded branch, every required field, and every list member (search results, streets, homes and their addresses, summary coverage counts and reasons). Optional fields may be absent; present, they must be their type. Anything else, a 2xx body that is not JSON included (GD-4855), throws `FarmAreaApiError` with `status` 200 and `code` and `field` null, whatever the body says. No partial object and no failed read comes back as data or as an empty area.
+- Every index of `streetKeys` is checked, holes included (GD-4854): `new Array(1)` or a non-string member throws `FarmAreaLimitError` before any fetch, instead of being sent as `null`.
+- PE's request and response types, written out beside the methods (`FarmAreaSearchResponse`, `FarmAreaStreetsResponse`, `FarmAreaSummaryResponse`, `FarmAreaHomesResponse`, `FarmAreaHome`, …).
+- `farmAreaSearchIsPartial(answer)`: GD-4829. A city over 30 ZIPs answers 200 with the first 30; `zipsMatched` carries the true count. Callers check this until PE answers 400.
+- Not in this release: Harvest Home's farm-batch constants (`MAX_BATCH_SIZE`, `MIN_INTERVAL_SECONDS`): F-P3b, once F-08 merges.
+
 ## v2.60.0 — 2026-12-05
 
 ### Added — Check Your Rate Team's company-paid texting setup, shapes only (Platform KA 2914, PFP Gateway CT-2 U1)
