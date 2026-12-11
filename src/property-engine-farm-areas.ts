@@ -215,10 +215,10 @@ export class FarmAreaLimitError extends Error {
  * PE answered a farm-area request with a non-2xx status, or with a 2xx body that is not a farm-area answer.
  * Never an empty result in place of a failed read (unknown is not absent).
  *
- *  - `status`: the HTTP status (200 for an unreadable 2xx body).
- *  - `code`: PE's `code` (FARM_AREA_ERROR_CODES) when the body carries one; `null` when it does not (PE's auth
- *    refusals, an HTML 502, an empty body). No code is made up.
- *  - `field`: PE's `field` on a VALIDATION_ERROR, when given.
+ *  - `status`: the HTTP status (200 for an unreadable 2xx body: not JSON, or not the route's answer shape).
+ *  - `code`: PE's `code` (FARM_AREA_ERROR_CODES) when a non-2xx body carries one; `null` when it does not (PE's auth
+ *    refusals, an HTML 502, an empty body), and always `null` for an unreadable 2xx. No code is made up.
+ *  - `field`: PE's `field` on a VALIDATION_ERROR, when given; always `null` for an unreadable 2xx.
  *  - `cause`: the transport's RelloError for a non-2xx (its subclass: RelloAuthError, RelloForbiddenError …).
  *
  * A 503 DATA_UNAVAILABLE means PE could not read its data: nothing was counted; retry after
@@ -232,7 +232,8 @@ export class FarmAreaApiError extends RelloError {
   public readonly cause: RelloError | null;
 
   constructor(path: string, status: number, body: unknown, cause: RelloError | null, message?: string) {
-    const parsed = readErrorBody(body);
+    // GD-4855: a 2xx is never PE's error answer, so an unreadable 2xx carries no code or field, whatever its body says.
+    const parsed = status >= 200 && status < 300 ? { code: null, field: null } : readErrorBody(body);
     const codeText = parsed.code ? ` ${parsed.code}` : "";
     super(
       message ?? `Property Engine farm-area request refused (${status}${codeText}): ${path}`,
@@ -298,7 +299,10 @@ export function assertFarmAreaStreetKeys(streetKeys: unknown): string[] {
       streetKeys.length,
     );
   }
-  streetKeys.forEach((k, i) => {
+  // GD-4854: every index, holes included. Array.forEach skips a hole (`new Array(1)`), which JSON.stringify then sends
+  // as null and PE refuses; a plain loop over `length` reads a hole as undefined and refuses it here, before any fetch.
+  for (let i = 0; i < streetKeys.length; i++) {
+    const k: unknown = streetKeys[i];
     if (typeof k !== "string" || k.length === 0 || k.length > FARM_AREA_MAX_STREET_KEY_LENGTH) {
       throw new FarmAreaLimitError(
         `streetKeys[${i}] must be a street key of 1 to ${FARM_AREA_MAX_STREET_KEY_LENGTH} characters`,
@@ -307,7 +311,7 @@ export function assertFarmAreaStreetKeys(streetKeys: unknown): string[] {
         typeof k === "string" ? k.length : null,
       );
     }
-  });
+  }
   return streetKeys as string[];
 }
 
@@ -357,8 +361,17 @@ export function farmAreaHomesBody(input: FarmAreaHomesRequest): FarmAreaHomesReq
 // Answer checks
 // ---------------------------------------------------------------------------
 
-/** A transport error from a request PE answered → FarmAreaApiError; anything else (no HTTP answer) unchanged. */
+/**
+ * A transport error from a request PE answered → FarmAreaApiError; anything else (no HTTP answer) unchanged.
+ *
+ * GD-4855: a 2xx body that is not JSON surfaces from the transport as a SyntaxError (its `res.json()`; a non-2xx body
+ * that is not JSON is read as text there instead, so only a 2xx raises one). That is an unreadable answer from PE:
+ * FarmAreaApiError with status 200 and no code, never a raw parse error.
+ */
 export function toFarmAreaError(err: unknown, path: string): unknown {
+  if (err instanceof SyntaxError) {
+    return new FarmAreaApiError(path, 200, null, null, `Property Engine farm-area answer unreadable (not JSON): ${path}`);
+  }
   if (err instanceof RelloError && !(err instanceof RelloUnavailableError) && !(err instanceof FarmAreaApiError)) {
     return new FarmAreaApiError(path, err.statusCode, err.body, err);
   }
@@ -369,31 +382,209 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+/** Thrown inside the answer check with the JSON path of the first thing wrong; turned into FarmAreaApiError(200). */
+class AnswerShapeError extends Error {}
+
+function bad(at: string, expected: string): never {
+  throw new AnswerShapeError(`${at} is not ${expected}`);
+}
+
+function obj(v: unknown, at: string): Record<string, unknown> {
+  if (!isObject(v)) bad(at, "an object");
+  return v;
+}
+
+function str(v: unknown, at: string): string {
+  if (typeof v !== "string") bad(at, "a string");
+  return v;
+}
+
+function num(v: unknown, at: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) bad(at, "a number");
+  return v;
+}
+
+function lit(v: unknown, want: string | number | boolean | null, at: string): void {
+  if (v !== want) bad(at, JSON.stringify(want));
+}
+
+/** Each member, by index (a hole is checked too: it reads as undefined and fails its member check). */
+function list(v: unknown, at: string, each: (m: unknown, at: string) => void): unknown[] {
+  if (!Array.isArray(v)) bad(at, "a list");
+  for (let i = 0; i < v.length; i++) each(v[i], `${at}[${i}]`);
+  return v;
+}
+
+function emptyList(v: unknown, at: string): void {
+  if (!Array.isArray(v) || v.length !== 0) bad(at, "an empty list");
+}
+
+/** An optional field: absent (no key) is fine; present, it must be the type. JSON has no undefined, so null is wrong. */
+function opt(o: Record<string, unknown>, key: string, at: string, check: (v: unknown, at: string) => unknown): void {
+  if (o[key] !== undefined) check(o[key], `${at}.${key}`);
+}
+
+function answerHead(value: unknown): Record<string, unknown> {
+  const o = obj(value, "answer");
+  lit(o.success, true, "success");
+  return o;
+}
+
+// PE src/app/api/farm-areas/search/route.ts:25-36 @ b16e93c37.
+function checkSearch(value: unknown): void {
+  const o = answerHead(value);
+  const q = obj(o.query, "query");
+  if (q.kind !== "zip" && q.kind !== "city") bad("query.kind", '"zip" or "city"');
+  str(q.value, "query.value");
+  if (o.coverage !== "loaded" && o.coverage !== "not_loaded") bad("coverage", '"loaded" or "not_loaded"');
+  list(o.results, "results", (m, at) => {
+    const r = obj(m, at);
+    str(r.zip, `${at}.zip`);
+    if (r.coverage === "not_loaded") {
+      lit(r.homes, 0, `${at}.homes`);
+    } else if (r.coverage === "loaded") {
+      str(r.label, `${at}.label`);
+      num(r.homes, `${at}.homes`);
+      num(r.ownerNamesOnRecord, `${at}.ownerNamesOnRecord`);
+    } else {
+      bad(`${at}.coverage`, '"loaded" or "not_loaded"');
+    }
+  });
+  opt(o, "zipsMatched", "answer", num);
+}
+
+// PE src/app/api/farm-areas/streets/route.ts:22-24, src/lib/farm-area/area.ts:37-42 @ b16e93c37.
+function checkStreets(value: unknown): void {
+  const o = answerHead(value);
+  str(o.zip, "zip");
+  if (o.coverage === "not_loaded") {
+    lit(o.homes, 0, "homes");
+    emptyList(o.streets, "streets");
+    return;
+  }
+  if (o.coverage !== "loaded") bad("coverage", '"loaded" or "not_loaded"');
+  num(o.homes, "homes");
+  num(o.ownerNamesOnRecord, "ownerNamesOnRecord");
+  list(o.streets, "streets", (m, at) => {
+    const s = obj(m, at);
+    str(s.streetKey, `${at}.streetKey`);
+    str(s.name, `${at}.name`);
+    num(s.homes, `${at}.homes`);
+    num(s.ownerNamesOnRecord, `${at}.ownerNamesOnRecord`);
+  });
+}
+
+/** `{ n, <extra>? }`: one coverage count block (PE src/lib/farm-area/summary.ts:40-44). */
+function countBlock(v: unknown, at: string, extra: "year" | "asOf"): void {
+  const b = obj(v, at);
+  num(b.n, `${at}.n`);
+  opt(b, extra, at, extra === "year" ? num : str);
+}
+
+// PE src/app/api/farm-areas/summary/route.ts:27-29, src/lib/farm-area/summary.ts:33-58 @ b16e93c37.
+function checkSummary(value: unknown): void {
+  const o = answerHead(value);
+  str(o.zip, "zip");
+  if (o.coverage === "not_loaded") {
+    lit(o.homes, 0, "homes");
+    return;
+  }
+  // Loaded: `coverage` is the counts object, not the word "loaded" (summary.ts:52).
+  const c = obj(o.coverage, "coverage");
+  countBlock(c.propertyTax, "coverage.propertyTax", "year");
+  countBlock(c.ownerNameAndMailing, "coverage.ownerNameAndMailing", "asOf");
+  countBlock(c.value, "coverage.value", "asOf");
+  num(o.homes, "homes");
+  list(o.reasons, "reasons", (m, at) => {
+    const r = obj(m, at);
+    str(r.key, `${at}.key`);
+    num(r.checkable, `${at}.checkable`);
+    num(r.count, `${at}.count`);
+    opt(r, "asOf", at, str);
+  });
+  const z = obj(o.zipMarket, "zipMarket");
+  opt(z, "medianSale", "zipMarket", num);
+  opt(z, "daysOnMarket", "zipMarket", num);
+  opt(z, "asOf", "zipMarket", str);
+  opt(o, "medianValue", "answer", (v, at) => {
+    const mv = obj(v, at);
+    num(mv.value, `${at}.value`);
+    opt(mv, "asOf", at, str);
+  });
+  list(o.unknownStreetKeys, "unknownStreetKeys", str);
+}
+
+/** PE src/lib/farm/serialize-farm-home.ts:51-57 @ b16e93c37. */
+function farmAddress(v: unknown, at: string): void {
+  const a = obj(v, at);
+  str(a.street, `${at}.street`);
+  opt(a, "unit", at, str);
+  str(a.city, `${at}.city`);
+  str(a.state, `${at}.state`);
+  str(a.zip, `${at}.zip`);
+}
+
+/** PE src/lib/farm/serialize-farm-home.ts:59-67 plus `streetKey` (src/lib/farm-area/area.ts:35) @ b16e93c37. */
+function farmHome(v: unknown, at: string): void {
+  const h = obj(v, at);
+  str(h.parcelKey, `${at}.parcelKey`);
+  farmAddress(h.address, `${at}.address`);
+  opt(h, "ownerName", at, str);
+  opt(h, "mailing", at, farmAddress);
+  opt(h, "value", at, (x, a) => {
+    const val = obj(x, a);
+    num(val.amount, `${a}.amount`);
+    opt(val, "asOf", a, str);
+  });
+  opt(h, "tax", at, (x, a) => {
+    const t = obj(x, a);
+    num(t.amount, `${a}.amount`);
+    num(t.year, `${a}.year`);
+  });
+  opt(h, "ownedSince", at, (x, a) => {
+    const os = obj(x, a);
+    num(os.year, `${a}.year`);
+    str(os.source, `${a}.source`);
+  });
+  str(h.streetKey, `${at}.streetKey`);
+}
+
+// PE src/app/api/farm-areas/homes/route.ts:29-31 @ b16e93c37.
+function checkHomes(value: unknown): void {
+  const o = answerHead(value);
+  str(o.zip, "zip");
+  if (o.coverage === "not_loaded") {
+    emptyList(o.homes, "homes");
+    lit(o.nextCursor, null, "nextCursor");
+    return;
+  }
+  if (o.coverage !== "loaded") bad("coverage", '"loaded" or "not_loaded"');
+  if (Array.isArray(o.homes) && o.homes.length > FARM_AREA_MAX_HOMES_PER_PAGE) {
+    throw new AnswerShapeError(`homes holds ${o.homes.length}, more than one page (${FARM_AREA_MAX_HOMES_PER_PAGE})`);
+  }
+  list(o.homes, "homes", farmHome);
+  if (o.nextCursor !== null) str(o.nextCursor, "nextCursor");
+  list(o.unknownStreetKeys, "unknownStreetKeys", str);
+}
+
 /**
- * A 2xx PE sent is a farm-area answer only when it says `success: true` and carries its coverage and list field
- * (`listField`; `null` = the summary, whose `coverage` is "not_loaded" or the counts object). Anything else is
- * FarmAreaApiError with status 200 and no code: never read as an empty area.
+ * GD-4853: a 2xx PE sent is returned only when the WHOLE answer is the route's shape at PE b16e93c37: its
+ * `success: true`, the loaded / not_loaded branch, every required field, and every list member (search results,
+ * streets, homes with their addresses, summary coverage counts and reasons). Optional fields may be absent; present,
+ * they must be their type. Extra keys PE may add later are kept. Anything else is FarmAreaApiError with status 200,
+ * no code and no field, naming the first thing wrong: never a partial object, never read as an empty area.
+ *
+ * `listField` names the route: "results" = search, "streets" = streets, "homes" = homes, null = the summary.
  */
 export function assertFarmAreaAnswer<T>(value: unknown, path: string, listField: "results" | "streets" | "homes" | null): T {
-  const fail = (why: string) =>
-    new FarmAreaApiError(path, 200, value, null, `Property Engine farm-area answer unreadable (${why}): ${path}`);
-  if (!isObject(value) || value.success !== true) throw fail("no success: true");
-  if (listField === null) {
-    // The summary: `coverage` is the word "not_loaded" (homes 0), or the coverage counts object with a homes count.
-    if (value.coverage === "not_loaded") return value as T;
-    if (!isObject(value.coverage) || typeof value.homes !== "number" || !Array.isArray(value.reasons)) {
-      throw fail("no coverage counts");
-    }
-    return value as T;
-  }
-  if (value.coverage !== "loaded" && value.coverage !== "not_loaded") throw fail("no coverage");
-  if (listField === "results" || listField === "streets") {
-    if (!Array.isArray(value[listField])) throw fail(`no ${listField} list`);
-  }
-  if (listField === "homes") {
-    if (!Array.isArray(value.homes)) throw fail("no homes list");
-    if (value.nextCursor !== null && typeof value.nextCursor !== "string") throw fail("no nextCursor");
-    if (value.homes.length > FARM_AREA_MAX_HOMES_PER_PAGE) throw fail("more homes than one page holds");
+  try {
+    if (listField === "results") checkSearch(value);
+    else if (listField === "streets") checkStreets(value);
+    else if (listField === "homes") checkHomes(value);
+    else checkSummary(value);
+  } catch (err) {
+    if (!(err instanceof AnswerShapeError)) throw err;
+    throw new FarmAreaApiError(path, 200, value, null, `Property Engine farm-area answer unreadable (${err.message}): ${path}`);
   }
   return value as T;
 }

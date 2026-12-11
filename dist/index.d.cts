@@ -2173,10 +2173,10 @@ declare class FarmAreaLimitError extends Error {
  * PE answered a farm-area request with a non-2xx status, or with a 2xx body that is not a farm-area answer.
  * Never an empty result in place of a failed read (unknown is not absent).
  *
- *  - `status`: the HTTP status (200 for an unreadable 2xx body).
- *  - `code`: PE's `code` (FARM_AREA_ERROR_CODES) when the body carries one; `null` when it does not (PE's auth
- *    refusals, an HTML 502, an empty body). No code is made up.
- *  - `field`: PE's `field` on a VALIDATION_ERROR, when given.
+ *  - `status`: the HTTP status (200 for an unreadable 2xx body: not JSON, or not the route's answer shape).
+ *  - `code`: PE's `code` (FARM_AREA_ERROR_CODES) when a non-2xx body carries one; `null` when it does not (PE's auth
+ *    refusals, an HTML 502, an empty body), and always `null` for an unreadable 2xx. No code is made up.
+ *  - `field`: PE's `field` on a VALIDATION_ERROR, when given; always `null` for an unreadable 2xx.
  *  - `cause`: the transport's RelloError for a non-2xx (its subclass: RelloAuthError, RelloForbiddenError …).
  *
  * A 503 DATA_UNAVAILABLE means PE could not read its data: nothing was counted; retry after

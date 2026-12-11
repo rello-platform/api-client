@@ -1442,7 +1442,7 @@ var FarmAreaLimitError = class extends Error {
 };
 var FarmAreaApiError = class extends RelloError {
   constructor(path, status, body, cause, message) {
-    const parsed = readErrorBody(body);
+    const parsed = status >= 200 && status < 300 ? { code: null, field: null } : readErrorBody(body);
     const codeText = parsed.code ? ` ${parsed.code}` : "";
     super(
       message ?? `Property Engine farm-area request refused (${status}${codeText}): ${path}`,
@@ -1495,7 +1495,8 @@ function assertFarmAreaStreetKeys(streetKeys) {
       streetKeys.length
     );
   }
-  streetKeys.forEach((k, i) => {
+  for (let i = 0; i < streetKeys.length; i++) {
+    const k = streetKeys[i];
     if (typeof k !== "string" || k.length === 0 || k.length > FARM_AREA_MAX_STREET_KEY_LENGTH) {
       throw new FarmAreaLimitError(
         `streetKeys[${i}] must be a street key of 1 to ${FARM_AREA_MAX_STREET_KEY_LENGTH} characters`,
@@ -1504,7 +1505,7 @@ function assertFarmAreaStreetKeys(streetKeys) {
         typeof k === "string" ? k.length : null
       );
     }
-  });
+  }
   return streetKeys;
 }
 function assertCursor(cursor) {
@@ -1546,6 +1547,9 @@ function farmAreaHomesBody(input) {
   return body;
 }
 function toFarmAreaError(err, path) {
+  if (err instanceof SyntaxError) {
+    return new FarmAreaApiError(path, 200, null, null, `Property Engine farm-area answer unreadable (not JSON): ${path}`);
+  }
   if (err instanceof RelloError && !(err instanceof RelloUnavailableError) && !(err instanceof FarmAreaApiError)) {
     return new FarmAreaApiError(path, err.statusCode, err.body, err);
   }
@@ -1554,24 +1558,173 @@ function toFarmAreaError(err, path) {
 function isObject(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
-function assertFarmAreaAnswer(value, path, listField) {
-  const fail = (why) => new FarmAreaApiError(path, 200, value, null, `Property Engine farm-area answer unreadable (${why}): ${path}`);
-  if (!isObject(value) || value.success !== true) throw fail("no success: true");
-  if (listField === null) {
-    if (value.coverage === "not_loaded") return value;
-    if (!isObject(value.coverage) || typeof value.homes !== "number" || !Array.isArray(value.reasons)) {
-      throw fail("no coverage counts");
+var AnswerShapeError = class extends Error {
+};
+function bad(at, expected) {
+  throw new AnswerShapeError(`${at} is not ${expected}`);
+}
+function obj(v, at) {
+  if (!isObject(v)) bad(at, "an object");
+  return v;
+}
+function str(v, at) {
+  if (typeof v !== "string") bad(at, "a string");
+  return v;
+}
+function num(v, at) {
+  if (typeof v !== "number" || !Number.isFinite(v)) bad(at, "a number");
+  return v;
+}
+function lit(v, want, at) {
+  if (v !== want) bad(at, JSON.stringify(want));
+}
+function list(v, at, each) {
+  if (!Array.isArray(v)) bad(at, "a list");
+  for (let i = 0; i < v.length; i++) each(v[i], `${at}[${i}]`);
+  return v;
+}
+function emptyList(v, at) {
+  if (!Array.isArray(v) || v.length !== 0) bad(at, "an empty list");
+}
+function opt(o, key, at, check) {
+  if (o[key] !== void 0) check(o[key], `${at}.${key}`);
+}
+function answerHead(value) {
+  const o = obj(value, "answer");
+  lit(o.success, true, "success");
+  return o;
+}
+function checkSearch(value) {
+  const o = answerHead(value);
+  const q = obj(o.query, "query");
+  if (q.kind !== "zip" && q.kind !== "city") bad("query.kind", '"zip" or "city"');
+  str(q.value, "query.value");
+  if (o.coverage !== "loaded" && o.coverage !== "not_loaded") bad("coverage", '"loaded" or "not_loaded"');
+  list(o.results, "results", (m, at) => {
+    const r = obj(m, at);
+    str(r.zip, `${at}.zip`);
+    if (r.coverage === "not_loaded") {
+      lit(r.homes, 0, `${at}.homes`);
+    } else if (r.coverage === "loaded") {
+      str(r.label, `${at}.label`);
+      num(r.homes, `${at}.homes`);
+      num(r.ownerNamesOnRecord, `${at}.ownerNamesOnRecord`);
+    } else {
+      bad(`${at}.coverage`, '"loaded" or "not_loaded"');
     }
-    return value;
+  });
+  opt(o, "zipsMatched", "answer", num);
+}
+function checkStreets(value) {
+  const o = answerHead(value);
+  str(o.zip, "zip");
+  if (o.coverage === "not_loaded") {
+    lit(o.homes, 0, "homes");
+    emptyList(o.streets, "streets");
+    return;
   }
-  if (value.coverage !== "loaded" && value.coverage !== "not_loaded") throw fail("no coverage");
-  if (listField === "results" || listField === "streets") {
-    if (!Array.isArray(value[listField])) throw fail(`no ${listField} list`);
+  if (o.coverage !== "loaded") bad("coverage", '"loaded" or "not_loaded"');
+  num(o.homes, "homes");
+  num(o.ownerNamesOnRecord, "ownerNamesOnRecord");
+  list(o.streets, "streets", (m, at) => {
+    const s = obj(m, at);
+    str(s.streetKey, `${at}.streetKey`);
+    str(s.name, `${at}.name`);
+    num(s.homes, `${at}.homes`);
+    num(s.ownerNamesOnRecord, `${at}.ownerNamesOnRecord`);
+  });
+}
+function countBlock(v, at, extra) {
+  const b = obj(v, at);
+  num(b.n, `${at}.n`);
+  opt(b, extra, at, extra === "year" ? num : str);
+}
+function checkSummary(value) {
+  const o = answerHead(value);
+  str(o.zip, "zip");
+  if (o.coverage === "not_loaded") {
+    lit(o.homes, 0, "homes");
+    return;
   }
-  if (listField === "homes") {
-    if (!Array.isArray(value.homes)) throw fail("no homes list");
-    if (value.nextCursor !== null && typeof value.nextCursor !== "string") throw fail("no nextCursor");
-    if (value.homes.length > FARM_AREA_MAX_HOMES_PER_PAGE) throw fail("more homes than one page holds");
+  const c = obj(o.coverage, "coverage");
+  countBlock(c.propertyTax, "coverage.propertyTax", "year");
+  countBlock(c.ownerNameAndMailing, "coverage.ownerNameAndMailing", "asOf");
+  countBlock(c.value, "coverage.value", "asOf");
+  num(o.homes, "homes");
+  list(o.reasons, "reasons", (m, at) => {
+    const r = obj(m, at);
+    str(r.key, `${at}.key`);
+    num(r.checkable, `${at}.checkable`);
+    num(r.count, `${at}.count`);
+    opt(r, "asOf", at, str);
+  });
+  const z12 = obj(o.zipMarket, "zipMarket");
+  opt(z12, "medianSale", "zipMarket", num);
+  opt(z12, "daysOnMarket", "zipMarket", num);
+  opt(z12, "asOf", "zipMarket", str);
+  opt(o, "medianValue", "answer", (v, at) => {
+    const mv = obj(v, at);
+    num(mv.value, `${at}.value`);
+    opt(mv, "asOf", at, str);
+  });
+  list(o.unknownStreetKeys, "unknownStreetKeys", str);
+}
+function farmAddress(v, at) {
+  const a = obj(v, at);
+  str(a.street, `${at}.street`);
+  opt(a, "unit", at, str);
+  str(a.city, `${at}.city`);
+  str(a.state, `${at}.state`);
+  str(a.zip, `${at}.zip`);
+}
+function farmHome(v, at) {
+  const h = obj(v, at);
+  str(h.parcelKey, `${at}.parcelKey`);
+  farmAddress(h.address, `${at}.address`);
+  opt(h, "ownerName", at, str);
+  opt(h, "mailing", at, farmAddress);
+  opt(h, "value", at, (x, a) => {
+    const val = obj(x, a);
+    num(val.amount, `${a}.amount`);
+    opt(val, "asOf", a, str);
+  });
+  opt(h, "tax", at, (x, a) => {
+    const t = obj(x, a);
+    num(t.amount, `${a}.amount`);
+    num(t.year, `${a}.year`);
+  });
+  opt(h, "ownedSince", at, (x, a) => {
+    const os = obj(x, a);
+    num(os.year, `${a}.year`);
+    str(os.source, `${a}.source`);
+  });
+  str(h.streetKey, `${at}.streetKey`);
+}
+function checkHomes(value) {
+  const o = answerHead(value);
+  str(o.zip, "zip");
+  if (o.coverage === "not_loaded") {
+    emptyList(o.homes, "homes");
+    lit(o.nextCursor, null, "nextCursor");
+    return;
+  }
+  if (o.coverage !== "loaded") bad("coverage", '"loaded" or "not_loaded"');
+  if (Array.isArray(o.homes) && o.homes.length > FARM_AREA_MAX_HOMES_PER_PAGE) {
+    throw new AnswerShapeError(`homes holds ${o.homes.length}, more than one page (${FARM_AREA_MAX_HOMES_PER_PAGE})`);
+  }
+  list(o.homes, "homes", farmHome);
+  if (o.nextCursor !== null) str(o.nextCursor, "nextCursor");
+  list(o.unknownStreetKeys, "unknownStreetKeys", str);
+}
+function assertFarmAreaAnswer(value, path, listField) {
+  try {
+    if (listField === "results") checkSearch(value);
+    else if (listField === "streets") checkStreets(value);
+    else if (listField === "homes") checkHomes(value);
+    else checkSummary(value);
+  } catch (err) {
+    if (!(err instanceof AnswerShapeError)) throw err;
+    throw new FarmAreaApiError(path, 200, value, null, `Property Engine farm-area answer unreadable (${err.message}): ${path}`);
   }
   return value;
 }
