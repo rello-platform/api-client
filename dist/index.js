@@ -1411,6 +1411,172 @@ var WebhooksResource = class {
 
 // src/service-client.ts
 import { randomUUID as randomUUID2 } from "crypto";
+
+// src/property-engine-farm-areas.ts
+var FARM_AREA_MAX_STREETS = 1e3;
+var FARM_AREA_MIN_STREETS = 1;
+var FARM_AREA_MAX_STREET_KEY_LENGTH = 200;
+var FARM_AREA_MAX_BODY_BYTES = 256 * 1024;
+var FARM_AREA_MAX_HOMES_PER_PAGE = 500;
+var FARM_AREA_MAX_SEARCH_ZIPS = 30;
+var FARM_AREA_MAX_QUERY_LENGTH = 100;
+var FARM_AREA_MAX_CURSOR_LENGTH = 1e3;
+var FARM_AREA_RETRY_AFTER_SECONDS = 30;
+var ZIP = /^\d{5}$/;
+var CITY = /^[A-Za-z][A-Za-z .'-]*$/;
+var FARM_AREA_ERROR_CODES = [
+  "BAD_JSON",
+  "PAYLOAD_TOO_LARGE",
+  "VALIDATION_ERROR",
+  "DATA_UNAVAILABLE",
+  "INTERNAL_ERROR"
+];
+var FarmAreaLimitError = class extends Error {
+  constructor(message, field, limit = null, actual = null) {
+    super(message);
+    this.name = "FarmAreaLimitError";
+    this.field = field;
+    this.limit = limit;
+    this.actual = actual;
+  }
+};
+var FarmAreaApiError = class extends RelloError {
+  constructor(path, status, body, cause, message) {
+    const parsed = readErrorBody(body);
+    const codeText = parsed.code ? ` ${parsed.code}` : "";
+    super(
+      message ?? `Property Engine farm-area request refused (${status}${codeText}): ${path}`,
+      status,
+      path,
+      cause?.requestId ?? null,
+      body
+    );
+    this.name = "FarmAreaApiError";
+    this.status = status;
+    this.code = parsed.code;
+    this.field = parsed.field;
+    this.cause = cause;
+  }
+};
+function readErrorBody(body) {
+  if (!body || typeof body !== "object") return { code: null, field: null };
+  const b = body;
+  const code = typeof b.code === "string" && b.code !== "" ? b.code : null;
+  const field = typeof b.field === "string" && b.field !== "" ? b.field : null;
+  return { code, field };
+}
+function farmAreaSearchIsPartial(res) {
+  return typeof res.zipsMatched === "number" && res.zipsMatched > res.results.length;
+}
+function assertFarmAreaQuery(q) {
+  if (typeof q !== "string") throw new FarmAreaLimitError("q must be a string", "q");
+  const t = q.trim();
+  if (t.length === 0) throw new FarmAreaLimitError("q is required", "q");
+  if (t.length > FARM_AREA_MAX_QUERY_LENGTH) {
+    throw new FarmAreaLimitError(`q is at most ${FARM_AREA_MAX_QUERY_LENGTH} characters`, "q", FARM_AREA_MAX_QUERY_LENGTH, t.length);
+  }
+  if (!ZIP.test(t) && !CITY.test(t)) throw new FarmAreaLimitError("q must be a 5-digit ZIP or a city name", "q");
+  return t;
+}
+function assertFarmAreaZip(zip) {
+  if (typeof zip !== "string" || !ZIP.test(zip.trim())) throw new FarmAreaLimitError("zip must be a 5-digit ZIP", "zip");
+  return zip.trim();
+}
+function assertFarmAreaStreetKeys(streetKeys) {
+  if (!Array.isArray(streetKeys)) throw new FarmAreaLimitError("streetKeys must be an array", "streetKeys");
+  if (streetKeys.length < FARM_AREA_MIN_STREETS) {
+    throw new FarmAreaLimitError("name at least one street", "streetKeys", FARM_AREA_MIN_STREETS, streetKeys.length);
+  }
+  if (streetKeys.length > FARM_AREA_MAX_STREETS) {
+    throw new FarmAreaLimitError(
+      `at most ${FARM_AREA_MAX_STREETS} streets (Property Engine's MAX_STREETS); split the request`,
+      "streetKeys",
+      FARM_AREA_MAX_STREETS,
+      streetKeys.length
+    );
+  }
+  streetKeys.forEach((k, i) => {
+    if (typeof k !== "string" || k.length === 0 || k.length > FARM_AREA_MAX_STREET_KEY_LENGTH) {
+      throw new FarmAreaLimitError(
+        `streetKeys[${i}] must be a street key of 1 to ${FARM_AREA_MAX_STREET_KEY_LENGTH} characters`,
+        `streetKeys.${i}`,
+        FARM_AREA_MAX_STREET_KEY_LENGTH,
+        typeof k === "string" ? k.length : null
+      );
+    }
+  });
+  return streetKeys;
+}
+function assertCursor(cursor) {
+  if (cursor === void 0 || cursor === null) return null;
+  if (typeof cursor !== "string" || cursor.length === 0 || cursor.length > FARM_AREA_MAX_CURSOR_LENGTH) {
+    throw new FarmAreaLimitError(
+      `cursor must be the previous page's nextCursor (1 to ${FARM_AREA_MAX_CURSOR_LENGTH} characters)`,
+      "cursor",
+      FARM_AREA_MAX_CURSOR_LENGTH,
+      typeof cursor === "string" ? cursor.length : null
+    );
+  }
+  return cursor;
+}
+function assertBodySize(body) {
+  const bytes = new TextEncoder().encode(JSON.stringify(body)).length;
+  if (bytes > FARM_AREA_MAX_BODY_BYTES) {
+    throw new FarmAreaLimitError(
+      `request body is ${bytes} bytes; Property Engine reads at most ${FARM_AREA_MAX_BODY_BYTES}`,
+      "body",
+      FARM_AREA_MAX_BODY_BYTES,
+      bytes
+    );
+  }
+}
+function farmAreaSummaryBody(input) {
+  const body = { zip: assertFarmAreaZip(input?.zip), streetKeys: assertFarmAreaStreetKeys(input?.streetKeys) };
+  assertBodySize(body);
+  return body;
+}
+function farmAreaHomesBody(input) {
+  const cursor = assertCursor(input?.cursor);
+  const body = {
+    zip: assertFarmAreaZip(input?.zip),
+    streetKeys: assertFarmAreaStreetKeys(input?.streetKeys),
+    ...cursor !== null ? { cursor } : {}
+  };
+  assertBodySize(body);
+  return body;
+}
+function toFarmAreaError(err, path) {
+  if (err instanceof RelloError && !(err instanceof RelloUnavailableError) && !(err instanceof FarmAreaApiError)) {
+    return new FarmAreaApiError(path, err.statusCode, err.body, err);
+  }
+  return err;
+}
+function isObject(v) {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function assertFarmAreaAnswer(value, path, listField) {
+  const fail = (why) => new FarmAreaApiError(path, 200, value, null, `Property Engine farm-area answer unreadable (${why}): ${path}`);
+  if (!isObject(value) || value.success !== true) throw fail("no success: true");
+  if (listField === null) {
+    if (value.coverage === "not_loaded") return value;
+    if (!isObject(value.coverage) || typeof value.homes !== "number" || !Array.isArray(value.reasons)) {
+      throw fail("no coverage counts");
+    }
+    return value;
+  }
+  if (value.coverage !== "loaded" && value.coverage !== "not_loaded") throw fail("no coverage");
+  if (listField === "results" || listField === "streets") {
+    if (!Array.isArray(value[listField])) throw fail(`no ${listField} list`);
+  }
+  if (listField === "homes") {
+    if (!Array.isArray(value.homes)) throw fail("no homes list");
+    if (value.nextCursor !== null && typeof value.nextCursor !== "string") throw fail("no nextCursor");
+    if (value.homes.length > FARM_AREA_MAX_HOMES_PER_PAGE) throw fail("more homes than one page holds");
+  }
+  return value;
+}
+
+// src/service-client.ts
 var ServiceClient = class {
   constructor(config) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
@@ -1469,6 +1635,64 @@ var ServiceClient = class {
       input,
       tenantId
     );
+  }
+  /**
+   * FARMS F-04 — `GET /api/farm-areas/search?q=` on Property Engine (bind this client to PE). `q` is a 5-digit ZIP
+   * or a city (at most FARM_AREA_MAX_QUERY_LENGTH characters); anything else throws FarmAreaLimitError before any
+   * fetch. No tenant is sent: PE reads platform-wide public records for a key holding `farm-areas:read`.
+   *
+   * GD-4829: a city spanning more than FARM_AREA_MAX_SEARCH_ZIPS ZIPs answers 200 with the first 30, and
+   * `zipsMatched` carries the true count. Check `farmAreaSearchIsPartial(answer)` and say the list is partial.
+   *
+   * A non-2xx answer throws FarmAreaApiError (`status`, PE's `code`); no HTTP answer throws RelloUnavailableError.
+   */
+  async farmAreaSearch(q) {
+    const query = assertFarmAreaQuery(q);
+    const path = `/api/farm-areas/search?q=${encodeURIComponent(query)}`;
+    const answer = await this.get(path).catch((err) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer(answer, path, "results");
+  }
+  /**
+   * FARMS F-04 — `GET /api/farm-areas/streets?zip=` on Property Engine: the ZIP's streets with their shown homes.
+   * One 5-digit ZIP; anything else throws FarmAreaLimitError before any fetch. Errors as `farmAreaSearch`.
+   */
+  async farmAreaStreets(zip) {
+    const z12 = assertFarmAreaZip(zip);
+    const path = `/api/farm-areas/streets?zip=${encodeURIComponent(z12)}`;
+    const answer = await this.get(path).catch((err) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer(answer, path, "streets");
+  }
+  /**
+   * FARMS F-04 — `POST /api/farm-areas/summary` on Property Engine: what the selected streets hold.
+   * `streetKeys`: FARM_AREA_MIN_STREETS..FARM_AREA_MAX_STREETS keys of at most FARM_AREA_MAX_STREET_KEY_LENGTH
+   * characters, the body at most FARM_AREA_MAX_BODY_BYTES: outside those throws FarmAreaLimitError before any
+   * fetch (split a larger selection). Errors as `farmAreaSearch`.
+   */
+  async farmAreaSummary(input) {
+    const body = farmAreaSummaryBody(input);
+    const path = "/api/farm-areas/summary";
+    const answer = await this.post(path, body).catch((err) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer(answer, path, null);
+  }
+  /**
+   * FARMS F-04 — `POST /api/farm-areas/homes` on Property Engine: one page of the selected streets' shown homes,
+   * at most FARM_AREA_MAX_HOMES_PER_PAGE, ordered by parcelKey. Page on with the answer's `nextCursor` (null on the
+   * last page); a cursor belongs to its own ZIP and street selection (PE answers 400 otherwise). Street and body
+   * limits as `farmAreaSummary`, checked before any fetch. Errors as `farmAreaSearch`.
+   */
+  async farmAreaHomes(input) {
+    const body = farmAreaHomesBody(input);
+    const path = "/api/farm-areas/homes";
+    const answer = await this.post(path, body).catch((err) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer(answer, path, "homes");
   }
   async request(method, path, body, tenantId) {
     const requestId = randomUUID2();
@@ -3661,7 +3885,19 @@ export {
   EMBED_TOKEN_PREFIX,
   EMBED_TOKEN_REFRESH_MESSAGE,
   EMBED_TOKEN_SCOPES,
+  FARM_AREA_ERROR_CODES,
+  FARM_AREA_MAX_BODY_BYTES,
+  FARM_AREA_MAX_CURSOR_LENGTH,
+  FARM_AREA_MAX_HOMES_PER_PAGE,
+  FARM_AREA_MAX_QUERY_LENGTH,
+  FARM_AREA_MAX_SEARCH_ZIPS,
+  FARM_AREA_MAX_STREETS,
+  FARM_AREA_MAX_STREET_KEY_LENGTH,
+  FARM_AREA_MIN_STREETS,
+  FARM_AREA_RETRY_AFTER_SECONDS,
   FEE_QUOTE_INCLUDES,
+  FarmAreaApiError,
+  FarmAreaLimitError,
   PLAN_CLASSES,
   PLAN_GRANTS_READ_ERROR_CODES,
   PLAN_SWITCH_DEDICATED_ERROR_CODES,
@@ -3743,6 +3979,7 @@ export {
   embedTokenVerifyResponseSchema,
   embedTokenVerifyValidSchema,
   extraMlosExceedQuantityErrorSchema,
+  farmAreaSearchIsPartial,
   feeChangedConflict,
   feeNotFound,
   feeQuoteIncludeParam,

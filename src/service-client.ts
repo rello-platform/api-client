@@ -18,6 +18,20 @@ import type {
   PropertyAutofillRequest,
   PropertyAutofillResponse,
 } from "./types/property-autofill.js";
+import {
+  assertFarmAreaAnswer,
+  assertFarmAreaQuery,
+  assertFarmAreaZip,
+  farmAreaHomesBody,
+  farmAreaSummaryBody,
+  toFarmAreaError,
+  type FarmAreaHomesRequest,
+  type FarmAreaHomesResponse,
+  type FarmAreaSearchResponse,
+  type FarmAreaStreetsResponse,
+  type FarmAreaSummaryRequest,
+  type FarmAreaSummaryResponse,
+} from "./property-engine-farm-areas.js";
 
 export interface ServiceClientConfig {
   /** Base URL of the target service (e.g., process.env.NEWSLETTER_STUDIO_URL). */
@@ -124,6 +138,68 @@ export class ServiceClient {
       input,
       tenantId,
     );
+  }
+
+  /**
+   * FARMS F-04 — `GET /api/farm-areas/search?q=` on Property Engine (bind this client to PE). `q` is a 5-digit ZIP
+   * or a city (at most FARM_AREA_MAX_QUERY_LENGTH characters); anything else throws FarmAreaLimitError before any
+   * fetch. No tenant is sent: PE reads platform-wide public records for a key holding `farm-areas:read`.
+   *
+   * GD-4829: a city spanning more than FARM_AREA_MAX_SEARCH_ZIPS ZIPs answers 200 with the first 30, and
+   * `zipsMatched` carries the true count. Check `farmAreaSearchIsPartial(answer)` and say the list is partial.
+   *
+   * A non-2xx answer throws FarmAreaApiError (`status`, PE's `code`); no HTTP answer throws RelloUnavailableError.
+   */
+  async farmAreaSearch(q: string): Promise<FarmAreaSearchResponse> {
+    const query = assertFarmAreaQuery(q);
+    const path = `/api/farm-areas/search?q=${encodeURIComponent(query)}`;
+    const answer = await this.get<unknown>(path).catch((err: unknown) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer<FarmAreaSearchResponse>(answer, path, "results");
+  }
+
+  /**
+   * FARMS F-04 — `GET /api/farm-areas/streets?zip=` on Property Engine: the ZIP's streets with their shown homes.
+   * One 5-digit ZIP; anything else throws FarmAreaLimitError before any fetch. Errors as `farmAreaSearch`.
+   */
+  async farmAreaStreets(zip: string): Promise<FarmAreaStreetsResponse> {
+    const z = assertFarmAreaZip(zip);
+    const path = `/api/farm-areas/streets?zip=${encodeURIComponent(z)}`;
+    const answer = await this.get<unknown>(path).catch((err: unknown) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer<FarmAreaStreetsResponse>(answer, path, "streets");
+  }
+
+  /**
+   * FARMS F-04 — `POST /api/farm-areas/summary` on Property Engine: what the selected streets hold.
+   * `streetKeys`: FARM_AREA_MIN_STREETS..FARM_AREA_MAX_STREETS keys of at most FARM_AREA_MAX_STREET_KEY_LENGTH
+   * characters, the body at most FARM_AREA_MAX_BODY_BYTES: outside those throws FarmAreaLimitError before any
+   * fetch (split a larger selection). Errors as `farmAreaSearch`.
+   */
+  async farmAreaSummary(input: FarmAreaSummaryRequest): Promise<FarmAreaSummaryResponse> {
+    const body = farmAreaSummaryBody(input);
+    const path = "/api/farm-areas/summary";
+    const answer = await this.post<unknown>(path, body).catch((err: unknown) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer<FarmAreaSummaryResponse>(answer, path, null);
+  }
+
+  /**
+   * FARMS F-04 — `POST /api/farm-areas/homes` on Property Engine: one page of the selected streets' shown homes,
+   * at most FARM_AREA_MAX_HOMES_PER_PAGE, ordered by parcelKey. Page on with the answer's `nextCursor` (null on the
+   * last page); a cursor belongs to its own ZIP and street selection (PE answers 400 otherwise). Street and body
+   * limits as `farmAreaSummary`, checked before any fetch. Errors as `farmAreaSearch`.
+   */
+  async farmAreaHomes(input: FarmAreaHomesRequest): Promise<FarmAreaHomesResponse> {
+    const body = farmAreaHomesBody(input);
+    const path = "/api/farm-areas/homes";
+    const answer = await this.post<unknown>(path, body).catch((err: unknown) => {
+      throw toFarmAreaError(err, path);
+    });
+    return assertFarmAreaAnswer<FarmAreaHomesResponse>(answer, path, "homes");
   }
 
   private async request<T>(

@@ -49,6 +49,40 @@ export function createServiceClient(config: ServiceClientConfig): ServiceClient 
 export { RelloClient, type RelloClientConfig } from "./client.js";
 export { ServiceClient, type ServiceClientConfig } from "./service-client.js";
 
+// Property Engine farm-area routes (FARMS F-P3a): PE's limits, its request/response types, the typed errors.
+// The four methods are on ServiceClient: farmAreaSearch, farmAreaStreets, farmAreaSummary, farmAreaHomes.
+export {
+  FARM_AREA_MAX_STREETS,
+  FARM_AREA_MIN_STREETS,
+  FARM_AREA_MAX_STREET_KEY_LENGTH,
+  FARM_AREA_MAX_BODY_BYTES,
+  FARM_AREA_MAX_HOMES_PER_PAGE,
+  FARM_AREA_MAX_SEARCH_ZIPS,
+  FARM_AREA_MAX_QUERY_LENGTH,
+  FARM_AREA_MAX_CURSOR_LENGTH,
+  FARM_AREA_RETRY_AFTER_SECONDS,
+  FARM_AREA_ERROR_CODES,
+  FarmAreaApiError,
+  FarmAreaLimitError,
+  farmAreaSearchIsPartial,
+  type FarmAreaErrorCode,
+  type FarmAreaErrorBody,
+  type FarmAreaSearchResult,
+  type FarmAreaSearchResponse,
+  type FarmAreaStreet,
+  type FarmAreaStreetsResponse,
+  type FarmAreaReason,
+  type FarmAreaSummaryCoverage,
+  type FarmAreaZipMarket,
+  type FarmAreaSummaryFigures,
+  type FarmAreaSummaryResponse,
+  type FarmAddress,
+  type FarmAreaHome,
+  type FarmAreaHomesResponse,
+  type FarmAreaSummaryRequest,
+  type FarmAreaHomesRequest,
+} from "./property-engine-farm-areas.js";
+
 // Platform key validation (Phase B: receiving app authenticates callers via Rello)
 export {
   createPlatformKeyValidator,
