@@ -701,8 +701,10 @@ export function callerHasPermission(
  */
 export interface ServiceBearerGuardConfig {
   /**
-   * Resolves the validator at call time. Returning null fails-closed with
-   * `BEARER_UNAVAILABLE` (env misconfig, etc.). Each consumer wires this to
+   * Resolves the validator at call time. Returning null fails closed with
+   * 503 `KEY_STORE_UNAVAILABLE` (since 2.62.0; 401 `BEARER_UNAVAILABLE`
+   * before): no validator means no key was checked (env misconfig, etc.), so
+   * the answer is "couldn't check", never "wrong key". Each consumer wires this to
    * their existing lazy-singleton `getValidator()` (typically built from
    * `createPlatformKeyValidator` with the spoke's own `OWN_APP_SLUG` /
    * env-var reads).
@@ -711,12 +713,102 @@ export interface ServiceBearerGuardConfig {
 }
 
 /**
+ * Seconds a sender is asked to wait (`Retry-After`) after a 503
+ * `KEY_STORE_UNAVAILABLE`. The validator refetches the registry at most once
+ * per `cacheTtlMs` (5 minutes by default), so a minute is long enough not to
+ * hammer the spoke and short enough that an opt-out is retried in minutes,
+ * not parked until a daily floor.
+ */
+const KEY_STORE_RETRY_AFTER_SECONDS = 60;
+
+/**
+ * Which `ValidatorNullReason`s say the key registry could not be read (503),
+ * and which are about the inbound token itself (401). A `Record` over the
+ * whole union: a reason added to `ValidatorNullReason` does not compile until
+ * it is sorted here.
+ */
+const NULL_REASON_MEANS: Record<ValidatorNullReason, "token" | "store"> = {
+  "no-bearer": "token",
+  "no-key-match": "token",
+  "no-cache": "store",
+  "auth-refused": "store",
+  "stale-cap-exceeded": "store",
+};
+
+/**
+ * The reason the validator recorded for this request's null, when it reports
+ * one: only a validator from `createPlatformKeyValidator` has `reasonFor`. A
+ * plain function, an unrecognised reason or a `reasonFor` that throws is "no
+ * reason" (undefined), never an exception out of the guard.
+ */
+function storeReasonFor(validator: unknown, request: Request): ValidatorNullReport | undefined {
+  const reasonFor = (validator as { reasonFor?: unknown }).reasonFor;
+  if (typeof reasonFor !== "function") return undefined;
+  let report: unknown;
+  try {
+    report = (reasonFor as (r: Request) => unknown).call(validator, request);
+  } catch (err) {
+    console.error(
+      // The class name only, never the thrown text (DISCOVERED-API-CLIENT-PLATFORM-KEY-VALIDATOR-LOGS-RAW-THROWN-MESSAGES-261109).
+      `[platform-key-validator] reasonFor threw on ${request.method} ${safePath(request)}; read as no reason:`,
+      err instanceof Error ? err.name : "unknown error",
+    );
+    return undefined;
+  }
+  const reason = (report as { reason?: unknown } | undefined)?.reason;
+  if (typeof reason !== "string" || !Object.prototype.hasOwnProperty.call(NULL_REASON_MEANS, reason)) return undefined;
+  if (NULL_REASON_MEANS[reason as ValidatorNullReason] !== "store") return undefined;
+  return report as ValidatorNullReport;
+}
+
+/** 503: the key could not be checked. `legacyCode` is the code a 401 carried for the same case before 2.62.0. */
+function keyStoreUnavailable(legacyCode: "BEARER_UNAVAILABLE" | "BEARER_VALIDATION_ERROR" | "BEARER_INVALID"): Response {
+  return new Response(
+    JSON.stringify({
+      success: false,
+      error: "The service key could not be checked right now. Retry later; the key was not refused.",
+      code: "KEY_STORE_UNAVAILABLE",
+      legacyCode,
+    }),
+    {
+      status: 503,
+      headers: { "content-type": "application/json", "retry-after": String(KEY_STORE_RETRY_AFTER_SECONDS) },
+    },
+  );
+}
+
+/**
  * Create a fail-closed Bearer-only auth guard for inbound service-to-service
  * routes. Returned function takes the inbound request + the required
  * permission, validates the Bearer hash against Rello's ApiKey table via the
  * configured validator, and returns either:
  *   - `PlatformCaller` on success
- *   - `Response` (401/403) the route handler should return verbatim
+ *   - `Response` (401/403/503) the route handler should return verbatim
+ *
+ * What each refusal means (since 2.62.0, Platform KA 4721):
+ *   - 401 `BEARER_MISSING`: no `Authorization: Bearer …` header.
+ *   - 401 `BEARER_INVALID`: the token was looked up and is not a key
+ *     (`reasonFor` → `no-key-match` / `no-bearer`), or the validator returned
+ *     null without reporting a reason (see below).
+ *   - 403 `PERMISSION_DENIED`: a key, without the permission.
+ *   - 503 `KEY_STORE_UNAVAILABLE` + `Retry-After`: the key could NOT be
+ *     checked: no validator, the validator threw, or `reasonFor` reports that
+ *     the registry could not be read (`no-cache`, `auth-refused`,
+ *     `stale-cap-exceeded`). Before 2.62.0 these were 401
+ *     (`BEARER_UNAVAILABLE`, `BEARER_VALIDATION_ERROR`, `BEARER_INVALID`),
+ *     and a sender that reads 401 as "my credential is wrong, stop" parked
+ *     work a correctly keyed request should have retried in minutes. The old
+ *     code is kept in the body as `legacyCode`. Each 503 logs one
+ *     `console.error` with the reason and path, never the token.
+ *
+ * A null with NO reason reported stays 401. `getValidator` may return any
+ * function from a request to a caller or null; one not built by
+ * `createPlatformKeyValidator` (a test double, a consumer's own wrapper)
+ * never reports a reason, and for it null has always meant "this token is not
+ * a key". Reading that null as an outage would have a sender retry a wrong key
+ * forever instead of being told to fix it. Every validator from
+ * `createPlatformKeyValidator` records a reason on every null, so a registry
+ * that could not be read always arrives here with one.
  *
  * Standard `Response` (not `NextResponse`) is returned so this helper stays
  * framework-agnostic — Next.js route handlers accept standard Response
@@ -766,14 +858,11 @@ export function createServiceBearerGuard(
 
     const validator = config.getValidator();
     if (!validator) {
-      return jsonResponse(
-        {
-          success: false,
-          error: "Bearer auth is misconfigured on this service.",
-          code: "BEARER_UNAVAILABLE",
-        },
-        401,
+      console.error(
+        `[platform-key-validator] No validator for service Bearer on ${request.method} ${safePath(request)} ` +
+          `(RELLO_API_URL or the Rello key unset?) — 503 KEY_STORE_UNAVAILABLE`,
       );
+      return keyStoreUnavailable("BEARER_UNAVAILABLE");
     }
 
     let caller: PlatformCaller | null;
@@ -782,20 +871,21 @@ export function createServiceBearerGuard(
     } catch (err) {
       const path = safePath(request);
       console.error(
-        `[platform-key-validator] Validator threw while resolving service Bearer on ${request.method} ${path}:`,
+        `[platform-key-validator] Validator threw while resolving service Bearer on ${request.method} ${path} — 503 KEY_STORE_UNAVAILABLE:`,
         err,
       );
-      return jsonResponse(
-        {
-          success: false,
-          error: "Bearer validation failed.",
-          code: "BEARER_VALIDATION_ERROR",
-        },
-        401,
-      );
+      return keyStoreUnavailable("BEARER_VALIDATION_ERROR");
     }
 
     if (!caller) {
+      const store = storeReasonFor(validator, request);
+      if (store) {
+        console.error(
+          `[platform-key-validator] Key registry unreadable for service Bearer on ${request.method} ${safePath(request)} ` +
+            `(reason=${store.reason}, status=${store.httpStatus ?? "none"}) — 503 KEY_STORE_UNAVAILABLE`,
+        );
+        return keyStoreUnavailable("BEARER_INVALID");
+      }
       return jsonResponse(
         {
           success: false,
