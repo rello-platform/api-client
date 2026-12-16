@@ -181,9 +181,11 @@ test("control (ruling 2): a null with no reason reported (a plain validator, or 
 
 test("control: a reasonFor that throws is no reason: 401 BEARER_INVALID, never an exception out of the guard", async () => {
   try {
-    captureErrors();
-    const broken = Object.assign(async () => null, { reasonFor: () => { throw new Error("reasonFor broke"); } });
+    const errors = captureErrors();
+    const broken = Object.assign(async () => null, { reasonFor: () => { throw new Error("reasonFor broke: canary-4721"); } });
     await expect401(await guardFor(broken)(req("Bearer rello_any"), { permission: PERMISSION }), "BEARER_INVALID");
+    assert.ok(errors.some((l) => l.includes("reasonFor threw")), "the throw is logged");
+    assert.ok(!errors.some((l) => l.includes("canary-4721")), "by class name only, never the thrown text");
   } finally {
     restore();
   }

@@ -749,8 +749,9 @@ function storeReasonFor(validator: unknown, request: Request): ValidatorNullRepo
     report = (reasonFor as (r: Request) => unknown).call(validator, request);
   } catch (err) {
     console.error(
+      // The class name only, never the thrown text (DISCOVERED-API-CLIENT-PLATFORM-KEY-VALIDATOR-LOGS-RAW-THROWN-MESSAGES-261109).
       `[platform-key-validator] reasonFor threw on ${request.method} ${safePath(request)}; read as no reason:`,
-      err instanceof Error ? err.message : "unknown error",
+      err instanceof Error ? err.name : "unknown error",
     );
     return undefined;
   }
