@@ -23,13 +23,22 @@ test("createServiceBearerGuard: missing Bearer header → 401 BEARER_MISSING", a
   assert.equal(body.success, false);
 });
 
-test("createServiceBearerGuard: getValidator returns null → 401 BEARER_UNAVAILABLE", async () => {
+// Since 2.62.0 (Platform KA 4721): no validator means no key was checked → 503, not 401. Full cases in
+// service-bearer-guard-key-store-503-4721.test.mjs.
+test("createServiceBearerGuard: getValidator returns null → 503 KEY_STORE_UNAVAILABLE (legacyCode BEARER_UNAVAILABLE)", async () => {
   const guard = createServiceBearerGuard({ getValidator: () => null });
-  const result = await guard(req({ authorization: "Bearer rello_x" }), { permission: PERMISSION });
-  assert.ok(result instanceof Response);
-  assert.equal(result.status, 401);
-  const body = await result.json();
-  assert.equal(body.code, "BEARER_UNAVAILABLE");
+  const error = console.error;
+  console.error = () => {};
+  try {
+    const result = await guard(req({ authorization: "Bearer rello_x" }), { permission: PERMISSION });
+    assert.ok(result instanceof Response);
+    assert.equal(result.status, 503);
+    const body = await result.json();
+    assert.equal(body.code, "KEY_STORE_UNAVAILABLE");
+    assert.equal(body.legacyCode, "BEARER_UNAVAILABLE");
+  } finally {
+    console.error = error;
+  }
 });
 
 test("createServiceBearerGuard: validator returns null (hash miss) → 401 BEARER_INVALID", async () => {
@@ -41,17 +50,24 @@ test("createServiceBearerGuard: validator returns null (hash miss) → 401 BEARE
   assert.equal(body.code, "BEARER_INVALID");
 });
 
-test("createServiceBearerGuard: validator throws → 401 BEARER_VALIDATION_ERROR", async () => {
+test("createServiceBearerGuard: validator throws → 503 KEY_STORE_UNAVAILABLE (legacyCode BEARER_VALIDATION_ERROR)", async () => {
   const guard = createServiceBearerGuard({
     getValidator: () => async () => {
       throw new Error("network down");
     },
   });
-  const result = await guard(req({ authorization: "Bearer rello_x" }), { permission: PERMISSION });
-  assert.ok(result instanceof Response);
-  assert.equal(result.status, 401);
-  const body = await result.json();
-  assert.equal(body.code, "BEARER_VALIDATION_ERROR");
+  const error = console.error;
+  console.error = () => {};
+  try {
+    const result = await guard(req({ authorization: "Bearer rello_x" }), { permission: PERMISSION });
+    assert.ok(result instanceof Response);
+    assert.equal(result.status, 503);
+    const body = await result.json();
+    assert.equal(body.code, "KEY_STORE_UNAVAILABLE");
+    assert.equal(body.legacyCode, "BEARER_VALIDATION_ERROR");
+  } finally {
+    console.error = error;
+  }
 });
 
 test("createServiceBearerGuard: caller lacks required permission → 403 PERMISSION_DENIED", async () => {
