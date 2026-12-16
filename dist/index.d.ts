@@ -3341,8 +3341,10 @@ declare function callerHasPermission(caller: PlatformCaller, required: Permissio
  */
 interface ServiceBearerGuardConfig {
     /**
-     * Resolves the validator at call time. Returning null fails-closed with
-     * `BEARER_UNAVAILABLE` (env misconfig, etc.). Each consumer wires this to
+     * Resolves the validator at call time. Returning null fails closed with
+     * 503 `KEY_STORE_UNAVAILABLE` (since 2.62.0; 401 `BEARER_UNAVAILABLE`
+     * before): no validator means no key was checked (env misconfig, etc.), so
+     * the answer is "couldn't check", never "wrong key". Each consumer wires this to
      * their existing lazy-singleton `getValidator()` (typically built from
      * `createPlatformKeyValidator` with the spoke's own `OWN_APP_SLUG` /
      * env-var reads).
@@ -3355,7 +3357,32 @@ interface ServiceBearerGuardConfig {
  * permission, validates the Bearer hash against Rello's ApiKey table via the
  * configured validator, and returns either:
  *   - `PlatformCaller` on success
- *   - `Response` (401/403) the route handler should return verbatim
+ *   - `Response` (401/403/503) the route handler should return verbatim
+ *
+ * What each refusal means (since 2.62.0, Platform KA 4721):
+ *   - 401 `BEARER_MISSING`: no `Authorization: Bearer …` header.
+ *   - 401 `BEARER_INVALID`: the token was looked up and is not a key
+ *     (`reasonFor` → `no-key-match` / `no-bearer`), or the validator returned
+ *     null without reporting a reason (see below).
+ *   - 403 `PERMISSION_DENIED`: a key, without the permission.
+ *   - 503 `KEY_STORE_UNAVAILABLE` + `Retry-After`: the key could NOT be
+ *     checked: no validator, the validator threw, or `reasonFor` reports that
+ *     the registry could not be read (`no-cache`, `auth-refused`,
+ *     `stale-cap-exceeded`). Before 2.62.0 these were 401
+ *     (`BEARER_UNAVAILABLE`, `BEARER_VALIDATION_ERROR`, `BEARER_INVALID`),
+ *     and a sender that reads 401 as "my credential is wrong, stop" parked
+ *     work a correctly keyed request should have retried in minutes. The old
+ *     code is kept in the body as `legacyCode`. Each 503 logs one
+ *     `console.error` with the reason and path, never the token.
+ *
+ * A null with NO reason reported stays 401. `getValidator` may return any
+ * function from a request to a caller or null; one not built by
+ * `createPlatformKeyValidator` (a test double, a consumer's own wrapper)
+ * never reports a reason, and for it null has always meant "this token is not
+ * a key". Reading that null as an outage would have a sender retry a wrong key
+ * forever instead of being told to fix it. Every validator from
+ * `createPlatformKeyValidator` records a reason on every null, so a registry
+ * that could not be read always arrives here with one.
  *
  * Standard `Response` (not `NextResponse`) is returned so this helper stays
  * framework-agnostic — Next.js route handlers accept standard Response

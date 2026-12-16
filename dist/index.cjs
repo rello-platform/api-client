@@ -2997,6 +2997,47 @@ function callerHasPermission(caller, required) {
   if (caller.permissions.includes("*")) return true;
   return caller.permissions.includes(required);
 }
+var KEY_STORE_RETRY_AFTER_SECONDS = 60;
+var NULL_REASON_MEANS = {
+  "no-bearer": "token",
+  "no-key-match": "token",
+  "no-cache": "store",
+  "auth-refused": "store",
+  "stale-cap-exceeded": "store"
+};
+function storeReasonFor(validator, request) {
+  const reasonFor = validator.reasonFor;
+  if (typeof reasonFor !== "function") return void 0;
+  let report;
+  try {
+    report = reasonFor.call(validator, request);
+  } catch (err) {
+    console.error(
+      // The class name only, never the thrown text (DISCOVERED-API-CLIENT-PLATFORM-KEY-VALIDATOR-LOGS-RAW-THROWN-MESSAGES-261109).
+      `[platform-key-validator] reasonFor threw on ${request.method} ${safePath(request)}; read as no reason:`,
+      err instanceof Error ? err.name : "unknown error"
+    );
+    return void 0;
+  }
+  const reason = report?.reason;
+  if (typeof reason !== "string" || !Object.prototype.hasOwnProperty.call(NULL_REASON_MEANS, reason)) return void 0;
+  if (NULL_REASON_MEANS[reason] !== "store") return void 0;
+  return report;
+}
+function keyStoreUnavailable(legacyCode) {
+  return new Response(
+    JSON.stringify({
+      success: false,
+      error: "The service key could not be checked right now. Retry later; the key was not refused.",
+      code: "KEY_STORE_UNAVAILABLE",
+      legacyCode
+    }),
+    {
+      status: 503,
+      headers: { "content-type": "application/json", "retry-after": String(KEY_STORE_RETRY_AFTER_SECONDS) }
+    }
+  );
+}
 function createServiceBearerGuard(config) {
   return async function requireServiceBearer(request, opts) {
     const authHeader = request.headers.get("authorization");
@@ -3008,14 +3049,10 @@ function createServiceBearerGuard(config) {
     }
     const validator = config.getValidator();
     if (!validator) {
-      return jsonResponse(
-        {
-          success: false,
-          error: "Bearer auth is misconfigured on this service.",
-          code: "BEARER_UNAVAILABLE"
-        },
-        401
+      console.error(
+        `[platform-key-validator] No validator for service Bearer on ${request.method} ${safePath(request)} (RELLO_API_URL or the Rello key unset?) \u2014 503 KEY_STORE_UNAVAILABLE`
       );
+      return keyStoreUnavailable("BEARER_UNAVAILABLE");
     }
     let caller;
     try {
@@ -3023,19 +3060,19 @@ function createServiceBearerGuard(config) {
     } catch (err) {
       const path = safePath(request);
       console.error(
-        `[platform-key-validator] Validator threw while resolving service Bearer on ${request.method} ${path}:`,
+        `[platform-key-validator] Validator threw while resolving service Bearer on ${request.method} ${path} \u2014 503 KEY_STORE_UNAVAILABLE:`,
         err
       );
-      return jsonResponse(
-        {
-          success: false,
-          error: "Bearer validation failed.",
-          code: "BEARER_VALIDATION_ERROR"
-        },
-        401
-      );
+      return keyStoreUnavailable("BEARER_VALIDATION_ERROR");
     }
     if (!caller) {
+      const store = storeReasonFor(validator, request);
+      if (store) {
+        console.error(
+          `[platform-key-validator] Key registry unreadable for service Bearer on ${request.method} ${safePath(request)} (reason=${store.reason}, status=${store.httpStatus ?? "none"}) \u2014 503 KEY_STORE_UNAVAILABLE`
+        );
+        return keyStoreUnavailable("BEARER_INVALID");
+      }
       return jsonResponse(
         {
           success: false,

@@ -6,6 +6,25 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.62.0 — 2026-12-16
+
+### Fixed — the service-bearer guard answers 503, not 401, when it cannot check a key (Platform KA 4721; PLATFORM AUDIT 373 CLEAR WITH FOLLOW-UPS)
+
+Fixes DISCOVERED-API-CLIENT-SERVICE-BEARER-GUARD-ANSWERS-401-WHEN-THE-KEY-REGISTRY-IS-UNREADABLE-261214. `createServiceBearerGuard`'s signature, return type and `ServiceBearerGuardConfig` are unchanged. Only the answer to "I could not check your key" changes.
+
+- **503 `KEY_STORE_UNAVAILABLE`** with `Retry-After: 60` when:
+  - `getValidator()` returns null (was 401 `BEARER_UNAVAILABLE`);
+  - the validator throws (was 401 `BEARER_VALIDATION_ERROR`);
+  - the validator returns null and its `reasonFor(request)` reports a store reason: `no-cache`, `auth-refused` or `stale-cap-exceeded` (was 401 `BEARER_INVALID`).
+- The body keeps the old code as `legacyCode`.
+- Each 503 logs one `console.error` with the reason and path, never the token. A `reasonFor` that throws is logged by class name only.
+- **Unchanged:**
+  - 401 `BEARER_MISSING`.
+  - 401 `BEARER_INVALID` for `no-key-match` and `no-bearer`, and for a null from a validator that reports no reason.
+  - 403 `PERMISSION_DENIED`.
+- `ValidatorNullReason` is sorted by a `Record` over the whole union, so a new reason does not compile until it is classed.
+- Takes effect per app at its repin. HomeReady goes first, for its suppression sender: a 503 is retried in minutes where a 401 was parked until the daily floor.
+
 ## v2.61.0 — 2026-12-11
 
 ### Added — Property Engine's farm-area routes, each carrying PE's own limits (FARMS F-P3a, Platform KA 3422)
