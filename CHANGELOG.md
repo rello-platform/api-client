@@ -6,6 +6,15 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.63.0 — unreleased
+
+### Added — trial lengths on the add-on readers, and what a demo code gave on a checkout's answer (Platform KA 5193, 5194)
+
+Additive: every key is optional, so a body from a Rello without them still parses to what it did.
+
+- `v1AddOnReadSchema` (`GET /api/v1/billing/add-ons`) and `publicCheckoutPricingAddOnSchema` (an add-on in `GET /api/public/pricing`) keep `trialDays`, a whole number from 1 to 730. Earlier versions stripped it. Absent means no trial, or a length Rello could not read: never assume 14.
+- `publicCheckoutDemoSchema` and `publicCheckoutDemoAnswerSchema`: the optional `demo: { code, days, trialEndsAt, covers }` on the success answer of `POST /api/public/checkout`. Show `trialEndsAt` as sent.
+
 ## v2.62.0 — 2026-12-16
 
 ### Fixed — the service-bearer guard answers 503, not 401, when it cannot check a key (Platform KA 4721; PLATFORM AUDIT 373 CLEAR WITH FOLLOW-UPS)

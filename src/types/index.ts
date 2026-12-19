@@ -520,6 +520,8 @@ export {
   publicCheckoutRequestSchema,
   publicCheckoutAddOnIssueCode,
   publicCheckoutPricingAddOnSchema,
+  publicCheckoutDemoSchema,
+  publicCheckoutDemoAnswerSchema,
   publicPricingCompanyPaidTextingSetupSchema,
   publicPricingPlanCompanySetupSchema,
 } from "./public-checkout.js";
@@ -530,6 +532,8 @@ export type {
   PublicCheckoutAddOn,
   PublicCheckoutRequest,
   PublicCheckoutPricingAddOn,
+  PublicCheckoutDemo,
+  PublicCheckoutDemoAnswer,
   PublicPricingCompanyPaidTextingSetup,
   PublicPricingPlanCompanySetup,
 } from "./public-checkout.js";

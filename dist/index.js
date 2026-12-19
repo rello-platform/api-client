@@ -3740,7 +3740,12 @@ var v1AddOnReadFields = {
    */
   key: z8.string().min(1).nullable().optional(),
   isActive: z8.boolean(),
-  tenantAddOn: v1AddOnTenantSubscriptionSchema.nullable()
+  tenantAddOn: v1AddOnTenantSubscriptionSchema.nullable(),
+  /**
+   * The add-on's free trial, in whole days, as a checkout would give it today (Platform KA 5186/5193). Absent: it has
+   * no trial, Rello could not read the length, or a Rello that predates the field. Never assume a length when absent.
+   */
+  trialDays: z8.number().int().min(1).max(730).optional()
 };
 var v1AddOnReadSchema = z8.discriminatedUnion("type", [
   z8.object({ ...v1AddOnReadFields, type: z8.literal("RECURRING"), price: addOnUnitPriceSchema }),
@@ -3986,8 +3991,17 @@ var publicCheckoutPricingAddOnSchema = z10.object({
   name: z10.string(),
   monthlyPriceCents: z10.number().int().nonnegative().nullable(),
   yearlyPriceCents: z10.number().int().nonnegative().nullable(),
-  maxQuantity: z10.number().int().nonnegative().nullable()
+  maxQuantity: z10.number().int().nonnegative().nullable(),
+  /** The add-on's free trial, in whole days (Platform KA 5186/5193). Absent: no trial, or Rello could not read its length. Never assume one. */
+  trialDays: z10.number().int().min(1).max(730).optional()
 });
+var publicCheckoutDemoSchema = z10.object({
+  code: z10.string().min(1),
+  days: z10.number().int().min(1).max(730),
+  trialEndsAt: z10.string().datetime({ offset: true }),
+  covers: z10.array(z10.string().min(1)).min(1)
+});
+var publicCheckoutDemoAnswerSchema = z10.object({ demo: publicCheckoutDemoSchema.optional() });
 var publicPricingCompanyPaidTextingSetupSchema = z10.object({
   feeSlug: z10.string().min(1).max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
   amountCents: z10.number().int().positive(),
@@ -4227,6 +4241,8 @@ export {
   provisionedAgentSchema,
   publicCheckoutAddOnIssueCode,
   publicCheckoutAddOnSchema,
+  publicCheckoutDemoAnswerSchema,
+  publicCheckoutDemoSchema,
   publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema,
   publicPricingCompanyPaidTextingSetupSchema,

@@ -197,6 +197,8 @@ __export(index_exports, {
   provisionedAgentSchema: () => provisionedAgentSchema,
   publicCheckoutAddOnIssueCode: () => publicCheckoutAddOnIssueCode,
   publicCheckoutAddOnSchema: () => publicCheckoutAddOnSchema,
+  publicCheckoutDemoAnswerSchema: () => publicCheckoutDemoAnswerSchema,
+  publicCheckoutDemoSchema: () => publicCheckoutDemoSchema,
   publicCheckoutPricingAddOnSchema: () => publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema: () => publicCheckoutRequestSchema,
   publicPricingCompanyPaidTextingSetupSchema: () => publicPricingCompanyPaidTextingSetupSchema,
@@ -4011,7 +4013,12 @@ var v1AddOnReadFields = {
    */
   key: import_zod8.z.string().min(1).nullable().optional(),
   isActive: import_zod8.z.boolean(),
-  tenantAddOn: v1AddOnTenantSubscriptionSchema.nullable()
+  tenantAddOn: v1AddOnTenantSubscriptionSchema.nullable(),
+  /**
+   * The add-on's free trial, in whole days, as a checkout would give it today (Platform KA 5186/5193). Absent: it has
+   * no trial, Rello could not read the length, or a Rello that predates the field. Never assume a length when absent.
+   */
+  trialDays: import_zod8.z.number().int().min(1).max(730).optional()
 };
 var v1AddOnReadSchema = import_zod8.z.discriminatedUnion("type", [
   import_zod8.z.object({ ...v1AddOnReadFields, type: import_zod8.z.literal("RECURRING"), price: addOnUnitPriceSchema }),
@@ -4257,8 +4264,17 @@ var publicCheckoutPricingAddOnSchema = import_zod10.z.object({
   name: import_zod10.z.string(),
   monthlyPriceCents: import_zod10.z.number().int().nonnegative().nullable(),
   yearlyPriceCents: import_zod10.z.number().int().nonnegative().nullable(),
-  maxQuantity: import_zod10.z.number().int().nonnegative().nullable()
+  maxQuantity: import_zod10.z.number().int().nonnegative().nullable(),
+  /** The add-on's free trial, in whole days (Platform KA 5186/5193). Absent: no trial, or Rello could not read its length. Never assume one. */
+  trialDays: import_zod10.z.number().int().min(1).max(730).optional()
 });
+var publicCheckoutDemoSchema = import_zod10.z.object({
+  code: import_zod10.z.string().min(1),
+  days: import_zod10.z.number().int().min(1).max(730),
+  trialEndsAt: import_zod10.z.string().datetime({ offset: true }),
+  covers: import_zod10.z.array(import_zod10.z.string().min(1)).min(1)
+});
+var publicCheckoutDemoAnswerSchema = import_zod10.z.object({ demo: publicCheckoutDemoSchema.optional() });
 var publicPricingCompanyPaidTextingSetupSchema = import_zod10.z.object({
   feeSlug: import_zod10.z.string().min(1).max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
   amountCents: import_zod10.z.number().int().positive(),
@@ -4499,6 +4515,8 @@ function createServiceClient(config) {
   provisionedAgentSchema,
   publicCheckoutAddOnIssueCode,
   publicCheckoutAddOnSchema,
+  publicCheckoutDemoAnswerSchema,
+  publicCheckoutDemoSchema,
   publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema,
   publicPricingCompanyPaidTextingSetupSchema,
