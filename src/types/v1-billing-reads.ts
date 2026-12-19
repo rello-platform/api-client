@@ -150,6 +150,11 @@ const v1AddOnReadFields = {
   key: z.string().min(1).nullable().optional(),
   isActive: z.boolean(),
   tenantAddOn: v1AddOnTenantSubscriptionSchema.nullable(),
+  /**
+   * The add-on's free trial, in whole days, as a checkout would give it today (Platform KA 5186/5193). Absent: it has
+   * no trial, Rello could not read the length, or a Rello that predates the field. Never assume a length when absent.
+   */
+  trialDays: z.number().int().min(1).max(730).optional(),
 };
 
 /**

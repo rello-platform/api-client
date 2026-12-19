@@ -214,8 +214,35 @@ export const publicCheckoutPricingAddOnSchema = z.object({
   monthlyPriceCents: z.number().int().nonnegative().nullable(),
   yearlyPriceCents: z.number().int().nonnegative().nullable(),
   maxQuantity: z.number().int().nonnegative().nullable(),
+  /** The add-on's free trial, in whole days (Platform KA 5186/5193). Absent: no trial, or Rello could not read its length. Never assume one. */
+  trialDays: z.number().int().min(1).max(730).optional(),
 });
 export type PublicCheckoutPricingAddOn = z.infer<typeof publicCheckoutPricingAddOnSchema>;
+
+/**
+ * Platform KA 5194: what a demo code gave a checkout, on the success answer of every Rello checkout that takes `demoCode`.
+ *   code         the code as Rello stores it (capitals)
+ *   days         the length of the free trial it gave
+ *   trialEndsAt  the end, as an ISO instant: the one in the words beside the checkbox and the one Stripe has. Show this
+ *                one; don't work one out from `days`.
+ *   covers       the parts that got the days: "plan", and an add-on by its catalog key. A plain string, so a part added
+ *                later never fails the read.
+ */
+export const publicCheckoutDemoSchema = z.object({
+  code: z.string().min(1),
+  days: z.number().int().min(1).max(730),
+  trialEndsAt: z.string().datetime({ offset: true }),
+  covers: z.array(z.string().min(1)).min(1),
+});
+export type PublicCheckoutDemo = z.infer<typeof publicCheckoutDemoSchema>;
+
+/**
+ * The one key of `POST /api/public/checkout`'s success answer that {@link publicCheckoutDemoSchema} adds, for a reader
+ * that picks it off the answer (the rest of the answer is left out of the result, as in
+ * {@link publicPricingPlanCompanySetupSchema}). Absent when no code was used, or from a Rello that predates it.
+ */
+export const publicCheckoutDemoAnswerSchema = z.object({ demo: publicCheckoutDemoSchema.optional() });
+export type PublicCheckoutDemoAnswer = z.infer<typeof publicCheckoutDemoAnswerSchema>;
 
 /**
  * Platform KA 2914 (CYR Team): one plan's per-officer texting setup on `GET /api/public/pricing`, the amount the
