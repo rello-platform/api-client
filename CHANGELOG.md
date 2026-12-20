@@ -6,6 +6,20 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.64.0 — 2026-12-20
+
+### Added — Property Engine's listings routes, with PE's own types (SL-4, prompt 1515, KA 1494; built on a Home Insight seat for Platform)
+
+Additive: no existing export, type or method changes meaning. v2.63.0 is Platform's PR #47; this release follows it. For Rello's Mailings › Listings tab (Home Insight), then Newsletter Studio, Open House Hub and Home Scout (spec _SPEC-SHARED-LISTING-IMPORT-261219.md §3.3). The routes are Property-Engine main d20a77a6 (PR #242, SL-1); the import door (SL-2) is not live and has no method.
+
+- `ServiceClient.listings` (`rello.service("property-engine").listings`): `list`, `get`, `create` (hand entry), `update` (with `rowVersion`), `uploadPhoto` (multipart), `updatePhoto`, `removeFromMyList` (`DELETE /api/listings/{id}/owner`: the agent's own list, never the listing). Sent with `getPropertyEngineHeaders(apiKey)` through the client's retry, circuit breaker and error classes. `tenantId` is required on every call; `agentId` where PE requires it (create, remove).
+- PE's types exactly as PE declares them in `src/lib/listings/types.ts`: `ListingSummary`, `ListingDetail`, `ListingPhotoView`, `ListingImportResult`, `ListingStatusEventPayload`, each route's answer (`ListingListResponse`, `ListingCreateResponse`, `ListingPatchResponse`, `ListingConflictResponse`, …), `LISTING_STATUSES`. Request shapes whose keys are PE's whitelists: `LISTING_FACT_FIELDS`, `LISTING_CREATE_FIELDS`, `LISTING_PATCH_FIELDS`, `LISTING_PHOTO_PATCH_FIELDS`; `LISTING_REQUEST_KEY_PATTERN`; `LISTING_LIST_MAX_LIMIT` (100).
+- Hand entry always sends a `requestKey` (made when the caller gives none: `newListingRequestKey()`), returned in every outcome and, when `create` throws, on the error as `listingRequestKey`.
+- Outcomes, never thrown: `ListingCreateOutcome` (`created`, `joined`, `replayed`, `request_key_reused`) and `ListingUpdateOutcome` (`updated`, `merged`, `row_version_conflict`, `rekey_conflict`; a conflict carries the current listing). Any other 409, or a 2xx that is not the route's answer, throws `RelloError` as it came.
+- `ListingInputError` (`field`): a call PE would refuse for want of a tenant, an agent, a valid requestKey, limit, status or rowVersion, or a photo, is refused before any fetch.
+- Pinned to PE: tests/fixtures/pe-d20a77a6/ holds PE's `types.ts` and `validate.ts` at d20a77a6, verbatim, with their sha256 in SOURCE.json. `tests/listings-pe-types-sl4.test.mjs` fails, naming the type, field list or pattern, when the client differs from them. To follow a PE change, copy the new files there and update SOURCE.json.
+- `ServiceClient.delete(path, tenantId?)`; a `FormData` body is sent as multipart (no JSON Content-Type). Every existing call sends exactly what it sent before.
+
 ## v2.62.0 — 2026-12-16
 
 ### Fixed — the service-bearer guard answers 503, not 401, when it cannot check a key (Platform KA 4721; PLATFORM AUDIT 373 CLEAR WITH FOLLOW-UPS)

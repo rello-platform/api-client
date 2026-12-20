@@ -2,6 +2,32 @@
 
 Unified API client for Rello platform apps: `createRelloClient` for Rello, `createServiceClient` for any other platform service. Release notes: [CHANGELOG.md](./CHANGELOG.md).
 
+## Property Engine listings (v2.64.0, SL-4)
+
+An agent's own listings in Property Engine (PE #242). The key needs `listings:read` (reads) and `listings:write` (writes). A platform key always names the tenant; `agentId` narrows to one agent's listings.
+
+```ts
+const pe = await rello.service("property-engine");   // or createServiceClient({ baseUrl: getPropertyEngineBaseUrl(), apiKey, appSlug })
+const page = await pe.listings.list({ tenantId, agentId, status: "ACTIVE", limit: 50 });   // { listings, nextCursor }
+const { listing } = await pe.listings.get(id, { tenantId, agentId });
+const made = await pe.listings.create({ tenantId, agentId, streetAddress, city, state, zipCode, listPrice });
+switch (made.outcome) {
+  case "created": case "joined": case "replayed": use(made.listing); break;
+  case "request_key_reused": /* this key was used for a different entry: send it with a new key */ break;
+}
+const changed = await pe.listings.update(id, { tenantId, agentId, rowVersion: listing.rowVersion, listPrice: 499000 });
+if (changed.outcome === "row_version_conflict") showCurrent(changed.listing);   // someone changed it first
+await pe.listings.uploadPhoto(id, { tenantId, agentId, photo: file, roomLabel: "Kitchen" });
+await pe.listings.updatePhoto(id, photoId, { tenantId, isPrimary: true });
+await pe.listings.removeFromMyList(id, { tenantId, agentId });   // this agent's list only; the listing stays
+```
+
+- **The types are Property Engine's own** (`ListingSummary`, `ListingDetail`, `ListingPhotoView`, the route answers). Import them from here; never redeclare one. A test compares each with a verbatim copy of PE's `src/lib/listings/types.ts` (tests/fixtures/pe-d20a77a6/) and fails, naming the type, when one differs.
+- **Hand entry always sends a `requestKey`**, yours or a new one (`newListingRequestKey()`), and every outcome returns it. When `create` throws, the error carries it as `listingRequestKey`: send the same entry with that key again, and PE answers `replayed` instead of entering the listing twice.
+- **The 409s are outcomes**, told apart by `outcome`: `request_key_reused` (create), `row_version_conflict` and `rekey_conflict` (update, with the current listing). Any other 409, and a 2xx that is not the route's answer, throws `RelloError` as it came.
+- **Other refusals are the package's error classes**, with PE's body (`{ error, code, field? }`): 400 `RelloValidationError`, 401 `RelloAuthError`, 403 `RelloForbiddenError`, 404 `RelloNotFoundError` (not found or not yours: PE answers both the same), and `RelloError` with `statusCode` for 413, 415, 500 and 503 (a photo store failure is 503 with `retryable: true`). A request PE would refuse for want of a tenant, an agent, a valid requestKey, limit, status or rowVersion, or a photo, throws `ListingInputError` (`field`) before anything is sent.
+- Not here yet: the import door (`POST /api/listings/import`, SL-2).
+
 ## Property Engine farm areas (v2.61.0, FARMS F-P3a)
 
 Bind a `ServiceClient` to Property Engine with a platform key that holds `farm-areas:read`. No tenant is sent.

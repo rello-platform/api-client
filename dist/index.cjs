@@ -58,6 +58,14 @@ __export(index_exports, {
   FEE_QUOTE_INCLUDES: () => FEE_QUOTE_INCLUDES,
   FarmAreaApiError: () => FarmAreaApiError,
   FarmAreaLimitError: () => FarmAreaLimitError,
+  LISTING_CREATE_FIELDS: () => LISTING_CREATE_FIELDS,
+  LISTING_FACT_FIELDS: () => LISTING_FACT_FIELDS,
+  LISTING_LIST_MAX_LIMIT: () => LISTING_LIST_MAX_LIMIT,
+  LISTING_PATCH_FIELDS: () => LISTING_PATCH_FIELDS,
+  LISTING_PHOTO_PATCH_FIELDS: () => LISTING_PHOTO_PATCH_FIELDS,
+  LISTING_REQUEST_KEY_PATTERN: () => LISTING_REQUEST_KEY_PATTERN,
+  LISTING_STATUSES: () => LISTING_STATUSES,
+  ListingInputError: () => ListingInputError,
   PLAN_CLASSES: () => PLAN_CLASSES,
   PLAN_GRANTS_READ_ERROR_CODES: () => PLAN_GRANTS_READ_ERROR_CODES,
   PLAN_SWITCH_DEDICATED_ERROR_CODES: () => PLAN_SWITCH_DEDICATED_ERROR_CODES,
@@ -76,6 +84,7 @@ __export(index_exports, {
   PUBLIC_CHECKOUT_CYR_QUANTITY: () => PUBLIC_CHECKOUT_CYR_QUANTITY,
   PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY: () => PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY,
   PlanSwitchApiError: () => PlanSwitchApiError,
+  PropertyEngineListings: () => PropertyEngineListings,
   RATE_CHECK_ACTION_IDEMPOTENCY_HEADER: () => RATE_CHECK_ACTION_IDEMPOTENCY_HEADER,
   RATE_CHECK_ACTION_REPLAYED_HEADER: () => RATE_CHECK_ACTION_REPLAYED_HEADER,
   RATE_CHECK_AGENT_NAME_MAX: () => RATE_CHECK_AGENT_NAME_MAX,
@@ -171,6 +180,7 @@ __export(index_exports, {
   loginlessAgentRemoveResponseSchema: () => loginlessAgentRemoveResponseSchema,
   membersExceedQuantityErrorSchema: () => membersExceedQuantityErrorSchema,
   membersExceedTargetErrorSchema: () => membersExceedTargetErrorSchema,
+  newListingRequestKey: () => newListingRequestKey,
   oneTimeFeeQuote: () => oneTimeFeeQuote,
   parseAgentPayload: () => parseAgentPayload,
   parseTenantPayload: () => parseTenantPayload,
@@ -558,8 +568,8 @@ var Transport = class {
     }
   }
   // Convenience methods
-  async get(path, tenantId, query, timeout) {
-    return this.request("GET", path, { tenantId, query, timeout });
+  async get(path, tenantId, query2, timeout) {
+    return this.request("GET", path, { tenantId, query: query2, timeout });
   }
   async post(path, tenantId, body, timeout) {
     return this.request("POST", path, { tenantId, body, timeout: timeout ?? "write" });
@@ -573,8 +583,8 @@ var Transport = class {
   /**
    * GET a non-v1 route (uses `/api` prefix instead of `/api/v1`).
    */
-  async getRaw(path, tenantId, query, timeout) {
-    return this.request("GET", path, { tenantId, query, timeout, apiPrefix: "/api" });
+  async getRaw(path, tenantId, query2, timeout) {
+    return this.request("GET", path, { tenantId, query: query2, timeout, apiPrefix: "/api" });
   }
   /**
    * POST to a non-v1 route (uses `/api` prefix instead of `/api/v1`).
@@ -709,24 +719,24 @@ var LeadsResource = class {
    * for callers that need pagination metadata (e.g., Newsletter Studio's lead browser).
    */
   async listWithPagination(tenantId, params = {}) {
-    const query = {};
-    if (params.limit !== void 0) query.limit = String(params.limit);
-    if (params.offset !== void 0) query.offset = String(params.offset);
-    if (params.page !== void 0) query.page = String(params.page);
-    if (params.tags?.length) query.tags = params.tags.join(",");
-    if (params.stage) query.stage = params.stage;
-    if (params.sortBy) query.sortBy = params.sortBy;
-    if (params.sortOrder) query.sortOrder = params.sortOrder;
+    const query2 = {};
+    if (params.limit !== void 0) query2.limit = String(params.limit);
+    if (params.offset !== void 0) query2.offset = String(params.offset);
+    if (params.page !== void 0) query2.page = String(params.page);
+    if (params.tags?.length) query2.tags = params.tags.join(",");
+    if (params.stage) query2.stage = params.stage;
+    if (params.sortBy) query2.sortBy = params.sortBy;
+    if (params.sortOrder) query2.sortOrder = params.sortOrder;
     const ownerFilter = params.ownerId ?? params.agentId;
-    if (ownerFilter) query.ownerId = ownerFilter;
-    if (params.source) query.source = params.source;
-    if (params.email) query.email = params.email;
+    if (ownerFilter) query2.ownerId = ownerFilter;
+    if (params.source) query2.source = params.source;
+    if (params.email) query2.email = params.email;
     if (params.search) {
-      query.search = params.search;
+      query2.search = params.search;
     } else if (params.email) {
-      query.search = params.email;
+      query2.search = params.email;
     }
-    const res = await this.transport.get("/leads", tenantId, query);
+    const res = await this.transport.get("/leads", tenantId, query2);
     const leads = res.data ?? res.leads ?? [];
     return {
       leads,
@@ -796,13 +806,13 @@ var LeadsResource = class {
    * Returns empty array on 404 (lead has no decisions yet).
    */
   async getNurtureDecisions(tenantId, id, params = {}) {
-    const query = {};
-    if (params.limit !== void 0) query.limit = String(params.limit);
-    if (params.action) query.action = params.action;
+    const query2 = {};
+    if (params.limit !== void 0) query2.limit = String(params.limit);
+    if (params.action) query2.action = params.action;
     const res = await this.transport.get(
       `/leads/${id}/nurture-decisions`,
       tenantId,
-      query
+      query2
     );
     const payload = unwrapData(res);
     return Array.isArray(payload) ? payload : payload?.decisions ?? [];
@@ -1088,14 +1098,14 @@ var JourneysResource = class {
    * available to the tenant). For session callers, returns tenant-specific journeys.
    */
   async list(tenantId, params = {}) {
-    const query = {};
-    if (params.isActive !== void 0) query.isActive = String(params.isActive);
-    if (params.includeArchived) query.includeArchived = "true";
-    if (params.search) query.search = params.search;
+    const query2 = {};
+    if (params.isActive !== void 0) query2.isActive = String(params.isActive);
+    if (params.includeArchived) query2.includeArchived = "true";
+    if (params.search) query2.search = params.search;
     const res = await this.transport.get(
       "/journeys",
       tenantId,
-      query
+      query2
     );
     return Array.isArray(res) ? res : res.journeys;
   }
@@ -1544,13 +1554,13 @@ var BillingResource = class {
    */
   async getOneTimeAddOnCharge(tenantId, requestId) {
     const path = "/billing/add-on/charge-once";
-    const query = addOnChargeOnceQuerySchema.safeParse({ requestId });
-    if (!query.success) {
-      throw new RelloValidationError(path, null, { error: "invalid_request", issues: query.error.issues });
+    const query2 = addOnChargeOnceQuerySchema.safeParse({ requestId });
+    if (!query2.success) {
+      throw new RelloValidationError(path, null, { error: "invalid_request", issues: query2.error.issues });
     }
     let raw;
     try {
-      raw = await this.transport.get(path, tenantId, { requestId: query.data.requestId });
+      raw = await this.transport.get(path, tenantId, { requestId: query2.data.requestId });
     } catch (err) {
       if (err instanceof RelloError && err.statusCode === 402) {
         const declined = addOnChargeOnceDeclinedSchema.safeParse(err.body);
@@ -1569,11 +1579,11 @@ var BillingResource = class {
   /** `GET /api/v1/billing/plan-switch/preview`: Stripe's own numbers for the switch, and a `previewId` to confirm with. */
   async previewPlanSwitch(tenantId, q) {
     const path = "/billing/plan-switch/preview";
-    const query = planSwitchPreviewQuerySchema.safeParse(q);
-    if (!query.success) {
-      throw new RelloValidationError(path, null, { error: "invalid_request", issues: query.error.issues });
+    const query2 = planSwitchPreviewQuerySchema.safeParse(q);
+    if (!query2.success) {
+      throw new RelloValidationError(path, null, { error: "invalid_request", issues: query2.error.issues });
     }
-    const { targetPlanSlug, interval, keepAddOns, promotionCode } = query.data;
+    const { targetPlanSlug, interval, keepAddOns, promotionCode } = query2.data;
     const raw = await planSwitchCall(
       () => this.transport.get(path, tenantId, { targetPlanSlug, interval, keepAddOns, promotionCode }, "long")
     );
@@ -1681,7 +1691,205 @@ var WebhooksResource = class {
 };
 
 // src/service-client.ts
+var import_crypto3 = require("crypto");
+
+// src/get-property-engine-headers.ts
+function getPropertyEngineHeaders(apiKey) {
+  return {
+    Authorization: `Bearer ${apiKey}`,
+    "Content-Type": "application/json"
+  };
+}
+
+// src/property-engine-listings.ts
 var import_crypto2 = require("crypto");
+
+// src/types/property-engine-listings.ts
+var LISTING_STATUSES = [
+  "COMING_SOON",
+  "ACTIVE",
+  "PENDING",
+  "SOLD",
+  "WITHDRAWN",
+  "EXPIRED",
+  "OFF_MARKET"
+];
+var LISTING_FACT_FIELDS = [
+  "streetAddress",
+  "unit",
+  "city",
+  "state",
+  "zipCode",
+  "propertyType",
+  "listPrice",
+  "soldPrice",
+  "soldDate",
+  "bedrooms",
+  "bathrooms",
+  "squareFeet",
+  "yearBuilt",
+  "lotSizeAcres",
+  "publicRemarks"
+];
+var LISTING_CREATE_FIELDS = ["tenantId", "agentId", "requestKey", "mlsNumber", "status", ...LISTING_FACT_FIELDS];
+var LISTING_PATCH_FIELDS = ["tenantId", "agentId", "rowVersion", "mlsNumber", "status", ...LISTING_FACT_FIELDS];
+var LISTING_PHOTO_PATCH_FIELDS = ["tenantId", "agentId", "position", "roomLabel", "isPrimary"];
+var LISTING_REQUEST_KEY_PATTERN = /^[A-Za-z0-9_-]{8,100}$/;
+var LISTING_LIST_MAX_LIMIT = 100;
+
+// src/property-engine-listings.ts
+var ListingInputError = class extends Error {
+  constructor(field, message) {
+    super(message);
+    this.name = "ListingInputError";
+    this.field = field;
+  }
+};
+function newListingRequestKey() {
+  return (0, import_crypto2.randomUUID)();
+}
+var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isStringList = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+function requireText(value, field) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new ListingInputError(field, `${field} is required (a non-empty string)`);
+  }
+  return value;
+}
+function optionalText(value, field) {
+  if (value === void 0 || value === null) return void 0;
+  return requireText(value, field);
+}
+function query(params) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== void 0) q.set(k, String(v));
+  return q.toString();
+}
+function unexpected(status, path, body) {
+  return new RelloError(`Property Engine answered ${path} with a body that is not the route's answer`, status, path, null, body);
+}
+var isListing = (v) => isObject(v) && typeof v.id === "string" && typeof v.rowVersion === "number";
+var PropertyEngineListings = class {
+  constructor(send) {
+    this.send = send;
+  }
+  /** GET /api/listings: the tenant's (or `agentId`'s) listings, newest change first, one page. */
+  async list(q) {
+    const tenantId = requireText(q?.tenantId, "tenantId");
+    const agentId = optionalText(q.agentId, "agentId");
+    if (q.status !== void 0 && !LISTING_STATUSES.includes(q.status)) {
+      throw new ListingInputError("status", `status must be one of ${LISTING_STATUSES.join(", ")}`);
+    }
+    if (q.limit !== void 0 && (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > LISTING_LIST_MAX_LIMIT)) {
+      throw new ListingInputError("limit", `limit must be a whole number from 1 to ${LISTING_LIST_MAX_LIMIT}`);
+    }
+    const cursor = optionalText(q.cursor, "cursor");
+    const path = `/api/listings?${query({ tenantId, agentId, status: q.status, cursor, limit: q.limit })}`;
+    return (await this.send("GET", path)).body;
+  }
+  /** GET /api/listings/{id}: one listing with its photos. RelloNotFoundError = not found or not this tenant's (agent's). */
+  async get(id, scope) {
+    const path = `${this.listingPath(id)}?${this.scopeQuery(scope)}`;
+    return (await this.send("GET", path)).body;
+  }
+  /**
+   * POST /api/listings: a hand entry. Always sends a requestKey (the caller's, or a new one), returned in every
+   * outcome. A thrown error carries it as `listingRequestKey` (ListingRequestKeyCarrier): send the same entry with it
+   * again, and PE answers `replayed` without writing twice.
+   */
+  async create(input) {
+    requireText(input?.tenantId, "tenantId");
+    requireText(input.agentId, "agentId");
+    let requestKey;
+    if (input.requestKey === void 0) {
+      requestKey = newListingRequestKey();
+    } else if (typeof input.requestKey === "string" && LISTING_REQUEST_KEY_PATTERN.test(input.requestKey)) {
+      requestKey = input.requestKey;
+    } else {
+      throw new ListingInputError("requestKey", "requestKey must be 8 to 100 characters of A-Z, a-z, 0-9, _ or -");
+    }
+    const path = "/api/listings";
+    let status;
+    let answer;
+    try {
+      ({ status, body: answer } = await this.send("POST", path, { ...input, requestKey }));
+    } catch (err) {
+      if (err instanceof RelloError && err.statusCode === 409 && isObject(err.body) && err.body.code === "REQUEST_KEY_REUSED") {
+        return { outcome: "request_key_reused", requestKey, code: "REQUEST_KEY_REUSED", error: String(err.body.error ?? "") };
+      }
+      if (isObject(err)) Object.defineProperty(err, "listingRequestKey", { value: requestKey, enumerable: true });
+      throw err;
+    }
+    if (!isObject(answer) || !isListing(answer.listing) || typeof answer.created !== "boolean" || typeof answer.replayed !== "boolean" || !isStringList(answer.notApplied)) {
+      const e = unexpected(status, path, answer);
+      Object.defineProperty(e, "listingRequestKey", { value: requestKey, enumerable: true });
+      throw e;
+    }
+    const { listing, created, notApplied } = answer;
+    if (answer.replayed) return { outcome: "replayed", requestKey, listing, created, replayed: true, notApplied };
+    if (created) return { outcome: "created", requestKey, listing, created: true, replayed: false, notApplied };
+    return { outcome: "joined", requestKey, listing, created: false, replayed: false, notApplied };
+  }
+  /** PATCH /api/listings/{id} with the `rowVersion` last read. A conflict is an outcome carrying the current listing. */
+  async update(id, input) {
+    const path = this.listingPath(id);
+    requireText(input?.tenantId, "tenantId");
+    if (typeof input.rowVersion !== "number" || !Number.isInteger(input.rowVersion) || input.rowVersion < 1) {
+      throw new ListingInputError("rowVersion", "rowVersion must be the listing's rowVersion as last read (a whole number of at least 1)");
+    }
+    let status;
+    let answer;
+    try {
+      ({ status, body: answer } = await this.send("PATCH", path, input));
+    } catch (err) {
+      if (err instanceof RelloError && err.statusCode === 409 && isObject(err.body) && isListing(err.body.listing)) {
+        const { code, listing: listing2 } = err.body;
+        const error = String(err.body.error ?? "");
+        if (code === "ROW_VERSION_CONFLICT") return { outcome: "row_version_conflict", code, error, listing: listing2 };
+        if (code === "REKEY_CONFLICT") return { outcome: "rekey_conflict", code, error, listing: listing2 };
+      }
+      throw err;
+    }
+    if (!isObject(answer) || !isListing(answer.listing) || typeof answer.merged !== "boolean" || !isStringList(answer.notApplied)) {
+      throw unexpected(status, path, answer);
+    }
+    const { listing, notApplied } = answer;
+    return answer.merged ? { outcome: "merged", listing, merged: true, notApplied } : { outcome: "updated", listing, merged: false, notApplied };
+  }
+  /** POST /api/listings/{id}/photos (multipart: `photo`, optional `roomLabel`). The same file again answers 200
+   *  `duplicate: true` with the first photo. */
+  async uploadPhoto(id, input) {
+    const path = `${this.listingPath(id)}/photos?${this.scopeQuery(input)}`;
+    if (typeof Blob === "undefined" || !(input.photo instanceof Blob)) {
+      throw new ListingInputError("photo", "photo must be a Blob or File (one JPEG, PNG or WebP of at most 15 MB)");
+    }
+    const form = new FormData();
+    form.append("photo", input.photo, optionalText(input.fileName, "fileName") ?? "photo");
+    if (input.roomLabel !== void 0 && input.roomLabel !== null) form.append("roomLabel", input.roomLabel);
+    return (await this.send("POST", path, form)).body;
+  }
+  /** PATCH /api/listings/{id}/photos/{photoId}: position, room label, or primary. Answers the listing's photo list. */
+  async updatePhoto(id, photoId, input) {
+    const path = `${this.listingPath(id)}/photos/${encodeURIComponent(requireText(photoId, "photoId"))}`;
+    requireText(input?.tenantId, "tenantId");
+    return (await this.send("PATCH", path, input)).body;
+  }
+  /** DELETE /api/listings/{id}/owner: takes the listing off THIS agent's list (their owner row). The listing, its
+   *  photos and every other owner stay. Again answers 200 `alreadyRemoved: true`. */
+  async removeFromMyList(id, scope) {
+    const listing = this.listingPath(id);
+    const tenantId = requireText(scope?.tenantId, "tenantId");
+    const agentId = requireText(scope.agentId, "agentId");
+    return (await this.send("DELETE", `${listing}/owner?${query({ tenantId, agentId })}`)).body;
+  }
+  listingPath(id) {
+    return `/api/listings/${encodeURIComponent(requireText(id, "id"))}`;
+  }
+  scopeQuery(scope) {
+    const tenantId = requireText(scope?.tenantId, "tenantId");
+    return query({ tenantId, agentId: optionalText(scope.agentId, "agentId") });
+  }
+};
 
 // src/property-engine-farm-areas.ts
 var FARM_AREA_MAX_STREETS = 1e3;
@@ -1826,7 +2034,7 @@ function toFarmAreaError(err, path) {
   }
   return err;
 }
-function isObject(v) {
+function isObject2(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 var AnswerShapeError = class extends Error {
@@ -1835,7 +2043,7 @@ function bad(at, expected) {
   throw new AnswerShapeError(`${at} is not ${expected}`);
 }
 function obj(v, at) {
-  if (!isObject(v)) bad(at, "an object");
+  if (!isObject2(v)) bad(at, "an object");
   return v;
 }
 function str(v, at) {
@@ -2019,6 +2227,22 @@ var ServiceClient = class {
   async patch(path, body, tenantId) {
     return this.request("PATCH", path, body, tenantId);
   }
+  async delete(path, tenantId) {
+    return this.request("DELETE", path, void 0, tenantId);
+  }
+  /**
+   * SL-4 — Property Engine's listings routes (bind this client to PE: `rello.service("property-engine")`, or
+   * `createServiceClient({ baseUrl: getPropertyEngineBaseUrl(), apiKey, appSlug })`): `list`, `get`, `create`,
+   * `update`, `uploadPhoto`, `updatePhoto`, `removeFromMyList`. Sent with `getPropertyEngineHeaders(apiKey)` through
+   * this client's retry, circuit breaker and error classes. See src/property-engine-listings.ts for the outcomes and
+   * errors. Other targets will 404.
+   */
+  get listings() {
+    this.listingsClient ?? (this.listingsClient = new PropertyEngineListings(
+      (method, path, body) => this.send(method, path, body, void 0, getPropertyEngineHeaders(this.apiKey))
+    ));
+    return this.listingsClient;
+  }
   /**
    * SPEC-PE-ADDRESS-NORMALIZE — canonical address normalization +
    * platform-shared Parcel resolution + FipsMapping FIPS lookup.
@@ -2071,8 +2295,8 @@ var ServiceClient = class {
    * A non-2xx answer throws FarmAreaApiError (`status`, PE's `code`); no HTTP answer throws RelloUnavailableError.
    */
   async farmAreaSearch(q) {
-    const query = assertFarmAreaQuery(q);
-    const path = `/api/farm-areas/search?q=${encodeURIComponent(query)}`;
+    const query2 = assertFarmAreaQuery(q);
+    const path = `/api/farm-areas/search?q=${encodeURIComponent(query2)}`;
     const answer = await this.get(path).catch((err) => {
       throw toFarmAreaError(err, path);
     });
@@ -2119,14 +2343,26 @@ var ServiceClient = class {
     return assertFarmAreaAnswer(answer, path, "homes");
   }
   async request(method, path, body, tenantId) {
-    const requestId = (0, import_crypto2.randomUUID)();
+    return (await this.send(method, path, body, tenantId)).body;
+  }
+  /**
+   * One request: a 2xx answers its status and parsed body (undefined for 204); anything else throws the error class for
+   * its status. `baseHeaders` replaces the default Content-Type and Authorization pair (the listings client passes
+   * getPropertyEngineHeaders). A FormData body is sent as multipart: no Content-Type of ours, fetch sets the boundary.
+   */
+  async send(method, path, body, tenantId, baseHeaders) {
+    const requestId = (0, import_crypto3.randomUUID)();
     const url = `${this.baseUrl}${path}`;
+    const multipart = typeof FormData !== "undefined" && body instanceof FormData;
     const headers = {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${this.apiKey}`,
+      ...baseHeaders ?? {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.apiKey}`
+      },
       "X-App-Slug": this.appSlug,
       "X-Request-Id": requestId
     };
+    if (multipart) delete headers["Content-Type"];
     if (tenantId) {
       headers["X-Tenant-Id"] = tenantId;
     }
@@ -2136,7 +2372,7 @@ var ServiceClient = class {
       signal: AbortSignal.timeout(this.timeoutMs)
     };
     if (body !== void 0) {
-      fetchOptions.body = JSON.stringify(body);
+      fetchOptions.body = multipart ? body : JSON.stringify(body);
     }
     return this.circuitBreaker.execute(
       () => withRetry(async () => {
@@ -2153,8 +2389,8 @@ var ServiceClient = class {
           );
         }
         if (res.ok) {
-          if (res.status === 204) return void 0;
-          return res.json();
+          if (res.status === 204) return { status: 204, body: void 0 };
+          return { status: res.status, body: await res.json() };
         }
         let errorBody;
         try {
@@ -2306,14 +2542,14 @@ var TagsResource = class {
    * GET /api/v1/tags
    */
   async list(tenantId, params = {}) {
-    const query = {};
-    if (params.category) query.category = params.category;
-    if (params.search) query.search = params.search;
-    if (params.includeArchived) query.includeArchived = "true";
+    const query2 = {};
+    if (params.category) query2.category = params.category;
+    if (params.search) query2.search = params.search;
+    if (params.includeArchived) query2.includeArchived = "true";
     const res = await this.transport.get(
       "/tags",
       tenantId,
-      query
+      query2
     );
     return Array.isArray(res) ? res : res.tags;
   }
@@ -2325,14 +2561,14 @@ var TagsResource = class {
    * Performs fuzzy matching on tag name and slug.
    */
   async search(tenantId, params = {}) {
-    const query = {};
-    if (params.query) query.q = params.query;
-    if (params.category) query.category = params.category;
-    if (params.limit !== void 0) query.limit = String(params.limit);
+    const query2 = {};
+    if (params.query) query2.q = params.query;
+    if (params.category) query2.category = params.category;
+    if (params.limit !== void 0) query2.limit = String(params.limit);
     const res = await this.transport.get(
       "/tags/search",
       tenantId,
-      query
+      query2
     );
     return Array.isArray(res) ? res : res.tags;
   }
@@ -2423,16 +2659,16 @@ var LeadSharesResource = class {
    * Returns shares with nested lead and sharedBy data.
    */
   async list(tenantId, params = {}) {
-    const query = {};
-    if (params.guestMLOId) query.guestMLOId = params.guestMLOId;
-    if (params.permission) query.permission = params.permission;
+    const query2 = {};
+    if (params.guestMLOId) query2.guestMLOId = params.guestMLOId;
+    if (params.permission) query2.permission = params.permission;
     if (params.allowMLONewsletters !== void 0) {
-      query.allowMLONewsletters = String(params.allowMLONewsletters);
+      query2.allowMLONewsletters = String(params.allowMLONewsletters);
     }
-    if (params.includeRevoked) query.includeRevoked = "true";
-    if (params.limit !== void 0) query.limit = String(params.limit);
-    if (params.offset !== void 0) query.offset = String(params.offset);
-    const res = await this.transport.get("/lead-shares", tenantId, query);
+    if (params.includeRevoked) query2.includeRevoked = "true";
+    if (params.limit !== void 0) query2.limit = String(params.limit);
+    if (params.offset !== void 0) query2.offset = String(params.offset);
+    const res = await this.transport.get("/lead-shares", tenantId, query2);
     return res.data;
   }
 };
@@ -2695,21 +2931,13 @@ function getPropertyEngineBaseUrl(fallback = "") {
   return raw.replace(/\/api\/?$/, "").replace(/\/+$/, "");
 }
 
-// src/get-property-engine-headers.ts
-function getPropertyEngineHeaders(apiKey) {
-  return {
-    Authorization: `Bearer ${apiKey}`,
-    "Content-Type": "application/json"
-  };
-}
-
 // src/has-property-engine-credentials.ts
 function hasPropertyEngineCredentials(apiKey) {
   return typeof apiKey === "string" && apiKey.length > 0;
 }
 
 // src/platform-key-validator.ts
-var import_crypto3 = require("crypto");
+var import_crypto4 = require("crypto");
 var TOUCH_BATCH_MAX_ENTRIES = 500;
 var TOUCH_BATCH_MAX_COUNT = 1e6;
 var USAGE_MAX_PENDING_KEYS = 1e4;
@@ -2928,7 +3156,7 @@ function createPlatformKeyValidator(config) {
     if (!authHeader?.startsWith("Bearer ")) return refuse(request, "no-bearer", false);
     const token = authHeader.slice(7);
     if (!token) return refuse(request, "no-bearer", false);
-    const tokenHash = (0, import_crypto3.createHash)("sha256").update(token).digest("hex");
+    const tokenHash = (0, import_crypto4.createHash)("sha256").update(token).digest("hex");
     await ensureFreshCache();
     if (lastSuccessTime === 0) return refuse(request, "no-cache", true);
     if (lastFetchStatus === "auth-refused") return refuse(request, "auth-refused", true);
@@ -4360,6 +4588,14 @@ function createServiceClient(config) {
   FEE_QUOTE_INCLUDES,
   FarmAreaApiError,
   FarmAreaLimitError,
+  LISTING_CREATE_FIELDS,
+  LISTING_FACT_FIELDS,
+  LISTING_LIST_MAX_LIMIT,
+  LISTING_PATCH_FIELDS,
+  LISTING_PHOTO_PATCH_FIELDS,
+  LISTING_REQUEST_KEY_PATTERN,
+  LISTING_STATUSES,
+  ListingInputError,
   PLAN_CLASSES,
   PLAN_GRANTS_READ_ERROR_CODES,
   PLAN_SWITCH_DEDICATED_ERROR_CODES,
@@ -4378,6 +4614,7 @@ function createServiceClient(config) {
   PUBLIC_CHECKOUT_CYR_QUANTITY,
   PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY,
   PlanSwitchApiError,
+  PropertyEngineListings,
   RATE_CHECK_ACTION_IDEMPOTENCY_HEADER,
   RATE_CHECK_ACTION_REPLAYED_HEADER,
   RATE_CHECK_AGENT_NAME_MAX,
@@ -4473,6 +4710,7 @@ function createServiceClient(config) {
   loginlessAgentRemoveResponseSchema,
   membersExceedQuantityErrorSchema,
   membersExceedTargetErrorSchema,
+  newListingRequestKey,
   oneTimeFeeQuote,
   parseAgentPayload,
   parseTenantPayload,
