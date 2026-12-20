@@ -143,6 +143,17 @@ test("5387: the whole status map has every add-on code and every demo code, each
   }
 });
 
+// 5391: a minor version never adds a required field to a type callers build (README, "What a version promises").
+test("5391: demoCode is an optional key of the request, both as a caller writes it and as the schema returns it", () => {
+  for (const side of ["input", "output"]) {
+    assert.deepEqual(compileText([
+      'import type { z } from "zod";',
+      'import { publicCheckoutRequestSchema } from "../../dist/index.js";',
+      `export const body: z.${side}<typeof publicCheckoutRequestSchema> = ${JSON.stringify(BODY)};`,
+    ].join("\n")), [], side);
+  }
+});
+
 // 5391 (AUDIT 469 GH-5500): the new map is typed per code, so writing an add-on refusal's other status down doesn't compile.
 test("5391: each add-on code's status in the whole map is its own literal; the other one does not compile", () => {
   const statusLine = (code, status) => [

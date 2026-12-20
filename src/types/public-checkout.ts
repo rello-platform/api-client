@@ -208,7 +208,7 @@ const demoCodeSchema = z.preprocess(
     .refine((s) => DEMO_CODE_SHAPE.test(s.trim().toUpperCase()), { message: DEMO_CODE_WORDS, params: DEMO_CODE_PARAMS })
     .transform((s) => s.trim())
     .optional(),
-);
+).optional(); // the outer one makes the key optional in z.input as well; the inner one takes a null or blank code
 
 /**
  * The request body. The fields before `addOns` are read exactly as Rello read

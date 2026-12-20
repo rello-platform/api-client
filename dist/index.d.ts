@@ -6618,7 +6618,7 @@ declare const publicCheckoutRequestSchema: z.ZodObject<{
         quantity: z.ZodNumber;
     }, z.core.$strict>>>;
     officerCount: z.ZodOptional<z.ZodNumber>;
-    demoCode: z.ZodPipe<z.ZodTransform<{} | undefined, unknown>, z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>>>;
+    demoCode: z.ZodOptional<z.ZodPipe<z.ZodTransform<{} | undefined, unknown>, z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>>>>;
 }, z.core.$strip>;
 type PublicCheckoutRequest = z.infer<typeof publicCheckoutRequestSchema>;
 /**

@@ -4481,7 +4481,7 @@ var DEMO_CODE_PARAMS = { [CODE_PARAM]: DEMO_CODE_INVALID };
 var demoCodeSchema = import_zod10.z.preprocess(
   (v) => v === null || typeof v === "string" && v.trim() === "" ? void 0 : v,
   import_zod10.z.string({ error: DEMO_CODE_WORDS }).refine((s) => DEMO_CODE_SHAPE.test(s.trim().toUpperCase()), { message: DEMO_CODE_WORDS, params: DEMO_CODE_PARAMS }).transform((s) => s.trim()).optional()
-);
+).optional();
 var publicCheckoutRequestSchema = import_zod10.z.object({
   appSlug: import_zod10.z.string(),
   planSlug: import_zod10.z.string().refine((s) => s.trim().length > 0, { message: "planSlug must not be blank" }),

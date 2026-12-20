@@ -4191,7 +4191,7 @@ var DEMO_CODE_PARAMS = { [CODE_PARAM]: DEMO_CODE_INVALID };
 var demoCodeSchema = z10.preprocess(
   (v) => v === null || typeof v === "string" && v.trim() === "" ? void 0 : v,
   z10.string({ error: DEMO_CODE_WORDS }).refine((s) => DEMO_CODE_SHAPE.test(s.trim().toUpperCase()), { message: DEMO_CODE_WORDS, params: DEMO_CODE_PARAMS }).transform((s) => s.trim()).optional()
-);
+).optional();
 var publicCheckoutRequestSchema = z10.object({
   appSlug: z10.string(),
   planSlug: z10.string().refine((s) => s.trim().length > 0, { message: "planSlug must not be blank" }),
