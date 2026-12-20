@@ -9,6 +9,8 @@ import {
   RelloUnavailableError,
 } from "./errors.js";
 import { withRetry } from "./retry.js";
+import { getPropertyEngineHeaders } from "./get-property-engine-headers.js";
+import { PropertyEngineListings } from "./property-engine-listings.js";
 import { CircuitBreaker } from "./circuit-breaker.js";
 import type {
   AddressNormalizeRequest,
@@ -58,6 +60,7 @@ export class ServiceClient {
   private readonly timeoutMs: number;
   private readonly retryAttempts: number;
   private readonly circuitBreaker: CircuitBreaker;
+  private listingsClient: PropertyEngineListings | undefined;
 
   constructor(config: ServiceClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
@@ -89,6 +92,27 @@ export class ServiceClient {
     tenantId?: string
   ): Promise<T> {
     return this.request<T>("PATCH", path, body, tenantId);
+  }
+
+  async delete<T>(
+    path: string,
+    tenantId?: string
+  ): Promise<T> {
+    return this.request<T>("DELETE", path, undefined, tenantId);
+  }
+
+  /**
+   * SL-4 — Property Engine's listings routes (bind this client to PE: `rello.service("property-engine")`, or
+   * `createServiceClient({ baseUrl: getPropertyEngineBaseUrl(), apiKey, appSlug })`): `list`, `get`, `create`,
+   * `update`, `uploadPhoto`, `updatePhoto`, `removeFromMyList`. Sent with `getPropertyEngineHeaders(apiKey)` through
+   * this client's retry, circuit breaker and error classes. See src/property-engine-listings.ts for the outcomes and
+   * errors. Other targets will 404.
+   */
+  get listings(): PropertyEngineListings {
+    this.listingsClient ??= new PropertyEngineListings((method, path, body, options) =>
+      this.send(method, path, body, undefined, getPropertyEngineHeaders(this.apiKey), options?.multipart === true),
+    );
+    return this.listingsClient;
   }
 
   /**
@@ -208,15 +232,37 @@ export class ServiceClient {
     body: unknown,
     tenantId?: string
   ): Promise<T> {
+    return (await this.send(method, path, body, tenantId)).body as T;
+  }
+
+  /**
+   * One request: a 2xx answers its status and parsed body (undefined for 204); anything else throws the error class for
+   * its status. `baseHeaders` replaces the default Content-Type and Authorization pair (the listings client passes
+   * getPropertyEngineHeaders). `multipart` (the listings photo upload only, never post/patch: PLATFORM AUDIT 464
+   * GD-8234) sends a FormData body as multipart, with no Content-Type of ours (fetch sets the boundary); without it every
+   * body is JSON.stringify'd with application/json, as main sent it.
+   */
+  private async send(
+    method: string,
+    path: string,
+    body: unknown,
+    tenantId?: string,
+    baseHeaders?: Record<string, string>,
+    multipartBody = false
+  ): Promise<{ status: number; body: unknown }> {
     const requestId = randomUUID();
     const url = `${this.baseUrl}${path}`;
+    const multipart = multipartBody && typeof FormData !== "undefined" && body instanceof FormData;
 
     const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${this.apiKey}`,
+      ...(baseHeaders ?? {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.apiKey}`,
+      }),
       "X-App-Slug": this.appSlug,
       "X-Request-Id": requestId,
     };
+    if (multipart) delete headers["Content-Type"];
 
     if (tenantId) {
       headers["X-Tenant-Id"] = tenantId;
@@ -229,7 +275,7 @@ export class ServiceClient {
     };
 
     if (body !== undefined) {
-      fetchOptions.body = JSON.stringify(body);
+      fetchOptions.body = multipart ? (body as FormData) : JSON.stringify(body);
     }
 
     return this.circuitBreaker.execute(() =>
@@ -248,8 +294,8 @@ export class ServiceClient {
         }
 
         if (res.ok) {
-          if (res.status === 204) return undefined as T;
-          return res.json() as Promise<T>;
+          if (res.status === 204) return { status: 204, body: undefined };
+          return { status: res.status, body: (await res.json()) as unknown };
         }
 
         let errorBody: unknown;

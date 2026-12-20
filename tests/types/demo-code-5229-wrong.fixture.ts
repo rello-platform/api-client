@@ -1,4 +1,4 @@
-// Negative type fixture (v2.63.0, Platform KA 5229 + 5333): the list stays closed. Each line must be an error.
+// Negative type fixture (v2.65.0, Platform KA 5229 + 5333): the list stays closed. Each line must be an error.
 import type { PublicCheckoutErrorBody, PublicCheckoutRequest } from "../../dist/index.js";
 
 // a code Rello never answers

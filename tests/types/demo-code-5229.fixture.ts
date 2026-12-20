@@ -1,4 +1,4 @@
-// Type fixture for tests/demo-code-request-5229.test.mjs (v2.63.0, Platform KA 5229 + 5333). Compiled with the
+// Type fixture for tests/demo-code-request-5229.test.mjs (v2.65.0, Platform KA 5229 + 5333). Compiled with the
 // TypeScript API against the BUILT dist/index.d.ts, as a consumer sees it.
 import type { PublicCheckoutErrorBody, PublicCheckoutRequest } from "../../dist/index.js";
 import { PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS } from "../../dist/index.js";

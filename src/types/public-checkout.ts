@@ -111,7 +111,7 @@ const BROWSER_BINDING_RE = /^[0-9a-f]{64}$/;
 const CODE_PARAM = "publicCheckoutCode";
 
 /**
- * v2.63.0 (Platform KA 5229): the demo code a buyer typed, `demoCode` beside the plan (Rello #3350). Rello's own rule
+ * v2.65.0 (Platform KA 5229): the demo code a buyer typed, `demoCode` beside the plan (Rello #3350). Rello's own rule
  * (src/lib/billing/demo-codes/rules.ts `normalizeDemoCode`): trimmed and in capitals, 3 to 40 letters, numbers and
  * hyphens, starting and ending with a letter or number. Rello stores and looks it up in capitals; a code here is only
  * trimmed, so what Rello reads is what the buyer typed.
@@ -191,7 +191,7 @@ export const publicCheckoutRequestSchema = z
      */
     officerCount: z.number().int().min(1).optional(),
     /**
-     * v2.63.0 (Platform KA 5229): the buyer's demo code (Rello #3350), optional. Absent, null or blank: no code, and
+     * v2.65.0 (Platform KA 5229): the buyer's demo code (Rello #3350), optional. Absent, null or blank: no code, and
      * the request is today's. Rello hashes it with the rest of the body (in capitals), so the same `idempotencyKey`
      * with another code is 409 `idempotency_key_reused`. See {@link PUBLIC_CHECKOUT_DEMO_CODE_MIN}.
      */
@@ -230,7 +230,7 @@ export const publicCheckoutRequestSchema = z
 export type PublicCheckoutRequest = z.infer<typeof publicCheckoutRequestSchema>;
 
 /**
- * v2.63.0 (Platform KA 5229): Rello's refusal code for one validation issue about `demoCode` (`demo_code_invalid`: a
+ * v2.65.0 (Platform KA 5229): Rello's refusal code for one validation issue about `demoCode` (`demo_code_invalid`: a
  * code that can't be one), or null for an issue about any other field. Rello answers it with its own words for that
  * code, as it does for a well-shaped code nobody made.
  */

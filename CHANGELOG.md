@@ -6,7 +6,9 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
-## v2.63.0 — unreleased
+## v2.65.0 — unreleased
+
+Built on v2.64.0. There is no v2.63.0: this work carried that number until v2.64.0 was published first.
 
 ### Added — trial lengths on the add-on readers, and what a demo code gave on a checkout's answer (Platform KA 5193, 5194)
 
@@ -20,6 +22,21 @@ Additive: every key is optional, so a body from a Rello without them still parse
 - `publicCheckoutRequestSchema` keeps an optional `demoCode` (Rello #3350 reads it beside the plan). Earlier versions dropped it, so an app that sent the parsed body lost the code. It takes exactly what Rello takes: trimmed and in capitals, 3 to 40 letters, numbers and hyphens, starting and ending with a letter or number (`PUBLIC_CHECKOUT_DEMO_CODE_MIN`, `PUBLIC_CHECKOUT_DEMO_CODE_MAX`). The parsed value is only trimmed. Absent, `null` or blank is no code, as in Rello: the key comes out undefined, never `""`. Anything else is one issue on `demoCode` with words that say the shape; `publicCheckoutDemoCodeIssueCode(issue)` gives Rello's `demo_code_invalid` for it, and null for any other field.
 - `PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES`, `…_WORDS` and `…_STATUS`: `demo_code_invalid` and `demo_code_doesnt_fit` (the purchase's approved words with the code's trial don't fit the checkout page; the same purchase without the code is sold), each 400 with Rello's words. `PublicCheckoutErrorBody.code` takes them too.
 - Only the public checkout's request has a schema here. Rello's `POST /api/billing/checkout`, `/api/billing/upgrade-checkout` and `/api/v1/billing/checkout` take `demoCode` as well, and this package has no request schema for them.
+
+## v2.64.0 — 2026-12-20
+
+### Added — Property Engine's listings routes, with PE's own types (SL-4, prompt 1515, KA 1494; built on a Home Insight seat for Platform)
+
+Additive: no existing export, type or method changes meaning. v2.63.0 is Platform's PR #47; this release follows it. For Rello's Mailings › Listings tab (Home Insight), then Newsletter Studio, Open House Hub and Home Scout (spec _SPEC-SHARED-LISTING-IMPORT-261219.md §3.3). The routes are Property-Engine main d20a77a6 (PR #242, SL-1); the import door (SL-2) is not live and has no method.
+
+- `ServiceClient.listings` (`rello.service("property-engine").listings`): `list`, `get`, `create` (hand entry), `update` (with `rowVersion`), `uploadPhoto` (multipart), `updatePhoto`, `removeFromMyList` (`DELETE /api/listings/{id}/owner`: the agent's own list, never the listing). Sent with `getPropertyEngineHeaders(apiKey)` through the client's retry, circuit breaker and error classes. `tenantId` is required on every call; `agentId` where PE requires it (create, remove).
+- PE's types exactly as PE declares them in `src/lib/listings/types.ts`: `ListingSummary`, `ListingDetail`, `ListingPhotoView`, `ListingImportResult`, `ListingStatusEventPayload`, each route's answer (`ListingListResponse`, `ListingCreateResponse`, `ListingPatchResponse`, `ListingConflictResponse`, …), `LISTING_STATUSES`. Request shapes whose keys are PE's whitelists: `LISTING_FACT_FIELDS`, `LISTING_CREATE_FIELDS`, `LISTING_PATCH_FIELDS`, `LISTING_PHOTO_PATCH_FIELDS`; `LISTING_REQUEST_KEY_PATTERN`; `LISTING_LIST_MAX_LIMIT` (100).
+- Hand entry always sends a `requestKey` (made when the caller gives none: `newListingRequestKey()`), returned in every outcome and, when `create` throws after sending, on the error as `listingRequestKey` (a `ListingInputError` thrown before sending carries none).
+- Outcomes, never thrown: `ListingCreateOutcome` (`created`, `joined`, `replayed`, `request_key_reused`) and `ListingUpdateOutcome` (`updated`, `merged`, `row_version_conflict`, `rekey_conflict`; a conflict carries the current listing). Any other 409 throws `RelloError` as it came. `create` and `update` check the outline of a 2xx answer only (a `listing` with a string `id` and a number `rowVersion`, the route's flags, `notApplied`) and throw `RelloError` when it is missing; the other calls return PE's 2xx body unchecked.
+- `ListingInputError` (`field`): a call PE would refuse for want of a tenant, an agent, a valid requestKey, limit, status or rowVersion, or a photo, is refused before any fetch.
+- Pinned to PE: tests/fixtures/pe-d20a77a6/ holds PE's `types.ts` and `validate.ts` at d20a77a6, verbatim, with their sha256 in SOURCE.json. `tests/listings-pe-types-sl4.test.mjs` fails, naming the type, field list or pattern, when the client differs from them. To follow a PE change, copy the new files there and update SOURCE.json.
+- `ListingPhotoUploadErrorResponse` (`ListingErrorResponse & { retryable?: boolean }`), the client's own type for uploadPhoto's error body: PE's photo route sends `retryable: true` with 503 `PHOTO_STORE_FAILED`, which PE's `ListingErrorResponse` doesn't declare (PLATFORM AUDIT 464 GD-8235). The pinned copy of PE's file stays verbatim.
+- `ServiceClient.delete(path, tenantId?)`. Only `listings.uploadPhoto` sends multipart (a private option of the transport); the public `post` and `patch` send every body as before, a `FormData` included (`JSON.stringify` with `application/json`: PLATFORM AUDIT 464 GD-8234). Every existing call sends exactly what it sent before.
 
 ## v2.62.0 — 2026-12-16
 
