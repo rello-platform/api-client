@@ -15,6 +15,12 @@ Additive: every key is optional, so a body from a Rello without them still parse
 - `v1AddOnReadSchema` (`GET /api/v1/billing/add-ons`) and `publicCheckoutPricingAddOnSchema` (an add-on in `GET /api/public/pricing`) keep `trialDays`, a whole number from 1 to 730. Earlier versions stripped it. Absent means no trial, or a length Rello could not read: never assume 14.
 - `publicCheckoutDemoSchema` and `publicCheckoutDemoAnswerSchema`: the optional `demo: { code, days, trialEndsAt, covers }` on the success answer of `POST /api/public/checkout`. Show `trialEndsAt` as sent.
 
+### Added — the buyer's demo code on the public checkout's request, and its refusals (Platform KA 5229, 5333)
+
+- `publicCheckoutRequestSchema` keeps an optional `demoCode` (Rello #3350 reads it beside the plan). Earlier versions dropped it, so an app that sent the parsed body lost the code. It takes exactly what Rello takes: trimmed and in capitals, 3 to 40 letters, numbers and hyphens, starting and ending with a letter or number (`PUBLIC_CHECKOUT_DEMO_CODE_MIN`, `PUBLIC_CHECKOUT_DEMO_CODE_MAX`). The parsed value is only trimmed. Absent, `null` or blank is no code, as in Rello: the key comes out undefined, never `""`. Anything else is one issue on `demoCode` with words that say the shape; `publicCheckoutDemoCodeIssueCode(issue)` gives Rello's `demo_code_invalid` for it, and null for any other field.
+- `PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES`, `…_WORDS` and `…_STATUS`: `demo_code_invalid` and `demo_code_doesnt_fit` (the purchase's approved words with the code's trial don't fit the checkout page; the same purchase without the code is sold), each 400 with Rello's words. `PublicCheckoutErrorBody.code` takes them too.
+- Only the public checkout's request has a schema here. Rello's `POST /api/billing/checkout`, `/api/billing/upgrade-checkout` and `/api/v1/billing/checkout` take `demoCode` as well, and this package has no request schema for them.
+
 ## v2.62.0 — 2026-12-16
 
 ### Fixed — the service-bearer guard answers 503, not 401, when it cannot check a key (Platform KA 4721; PLATFORM AUDIT 373 CLEAR WITH FOLLOW-UPS)

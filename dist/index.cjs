@@ -74,6 +74,11 @@ __export(index_exports, {
   PUBLIC_CHECKOUT_ADDON_KEYS: () => PUBLIC_CHECKOUT_ADDON_KEYS,
   PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY: () => PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY,
   PUBLIC_CHECKOUT_CYR_QUANTITY: () => PUBLIC_CHECKOUT_CYR_QUANTITY,
+  PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES: () => PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES,
+  PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS: () => PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS,
+  PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS: () => PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS,
+  PUBLIC_CHECKOUT_DEMO_CODE_MAX: () => PUBLIC_CHECKOUT_DEMO_CODE_MAX,
+  PUBLIC_CHECKOUT_DEMO_CODE_MIN: () => PUBLIC_CHECKOUT_DEMO_CODE_MIN,
   PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY: () => PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY,
   PlanSwitchApiError: () => PlanSwitchApiError,
   RATE_CHECK_ACTION_IDEMPOTENCY_HEADER: () => RATE_CHECK_ACTION_IDEMPOTENCY_HEADER,
@@ -198,6 +203,7 @@ __export(index_exports, {
   publicCheckoutAddOnIssueCode: () => publicCheckoutAddOnIssueCode,
   publicCheckoutAddOnSchema: () => publicCheckoutAddOnSchema,
   publicCheckoutDemoAnswerSchema: () => publicCheckoutDemoAnswerSchema,
+  publicCheckoutDemoCodeIssueCode: () => publicCheckoutDemoCodeIssueCode,
   publicCheckoutDemoSchema: () => publicCheckoutDemoSchema,
   publicCheckoutPricingAddOnSchema: () => publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema: () => publicCheckoutRequestSchema,
@@ -4193,6 +4199,25 @@ var publicCheckoutAddOnSchema = import_zod10.z.object({
 var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var BROWSER_BINDING_RE = /^[0-9a-f]{64}$/;
 var CODE_PARAM = "publicCheckoutCode";
+var PUBLIC_CHECKOUT_DEMO_CODE_MIN = 3;
+var PUBLIC_CHECKOUT_DEMO_CODE_MAX = 40;
+var DEMO_CODE_SHAPE = /^[A-Z0-9][A-Z0-9-]{1,38}[A-Z0-9]$/;
+var DEMO_CODE_WORDS = `demoCode: a code is ${PUBLIC_CHECKOUT_DEMO_CODE_MIN} to ${PUBLIC_CHECKOUT_DEMO_CODE_MAX} letters, numbers and hyphens, and starts and ends with a letter or number`;
+var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES = ["demo_code_invalid", "demo_code_doesnt_fit"];
+var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS = {
+  demo_code_invalid: "We don't recognize that demo code. Check it and try again, or continue without it.",
+  demo_code_doesnt_fit: "This demo code can't be used with this combination. You can continue without it."
+};
+var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS = {
+  demo_code_invalid: 400,
+  demo_code_doesnt_fit: 400
+};
+var DEMO_CODE_INVALID = "demo_code_invalid";
+var DEMO_CODE_PARAMS = { [CODE_PARAM]: DEMO_CODE_INVALID };
+var demoCodeSchema = import_zod10.z.preprocess(
+  (v) => v === null || typeof v === "string" && v.trim() === "" ? void 0 : v,
+  import_zod10.z.string({ error: DEMO_CODE_WORDS }).refine((s) => DEMO_CODE_SHAPE.test(s.trim().toUpperCase()), { message: DEMO_CODE_WORDS, params: DEMO_CODE_PARAMS }).transform((s) => s.trim()).optional()
+);
 var publicCheckoutRequestSchema = import_zod10.z.object({
   appSlug: import_zod10.z.string(),
   planSlug: import_zod10.z.string().refine((s) => s.trim().length > 0, { message: "planSlug must not be blank" }),
@@ -4218,7 +4243,13 @@ var publicCheckoutRequestSchema = import_zod10.z.object({
    * hashes it with the rest of the body, so the same `idempotencyKey` with another count is 409
    * `idempotency_key_reused`.
    */
-  officerCount: import_zod10.z.number().int().min(1).optional()
+  officerCount: import_zod10.z.number().int().min(1).optional(),
+  /**
+   * v2.63.0 (Platform KA 5229): the buyer's demo code (Rello #3350), optional. Absent, null or blank: no code, and
+   * the request is today's. Rello hashes it with the rest of the body (in capitals), so the same `idempotencyKey`
+   * with another code is 409 `idempotency_key_reused`. See {@link PUBLIC_CHECKOUT_DEMO_CODE_MIN}.
+   */
+  demoCode: demoCodeSchema
 }).superRefine((body, ctx) => {
   const seen = /* @__PURE__ */ new Set();
   (body.addOns ?? []).forEach((line, i) => {
@@ -4249,6 +4280,9 @@ var publicCheckoutRequestSchema = import_zod10.z.object({
     }
   });
 });
+function publicCheckoutDemoCodeIssueCode(issue) {
+  return issue.path[0] === "demoCode" ? "demo_code_invalid" : null;
+}
 function publicCheckoutAddOnIssueCode(issue) {
   if (issue.path[0] !== "addOns") return null;
   const named = issue.params?.[CODE_PARAM];
@@ -4392,6 +4426,11 @@ function createServiceClient(config) {
   PUBLIC_CHECKOUT_ADDON_KEYS,
   PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY,
   PUBLIC_CHECKOUT_CYR_QUANTITY,
+  PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES,
+  PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS,
+  PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS,
+  PUBLIC_CHECKOUT_DEMO_CODE_MAX,
+  PUBLIC_CHECKOUT_DEMO_CODE_MIN,
   PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY,
   PlanSwitchApiError,
   RATE_CHECK_ACTION_IDEMPOTENCY_HEADER,
@@ -4516,6 +4555,7 @@ function createServiceClient(config) {
   publicCheckoutAddOnIssueCode,
   publicCheckoutAddOnSchema,
   publicCheckoutDemoAnswerSchema,
+  publicCheckoutDemoCodeIssueCode,
   publicCheckoutDemoSchema,
   publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema,

@@ -27,7 +27,8 @@
  * Answers (unchanged shapes): 200 `{ status: "ok", checkoutUrl, sessionId }` or
  * `{ status: "existing_account_detected", … }`; a refusal is `{ error, code? }`
  * with the codes in {@link PUBLIC_CHECKOUT_ADDON_ERROR_CODES} (400 unless the
- * code's own note says 409). None of them has charged anything.
+ * code's own note says 409) or, for a demo code, in
+ * {@link PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES}. None of them has charged anything.
  *
  * Same `idempotencyKey` again: the same body gets the first answer back; a
  * different body is 409 `idempotency_key_reused`.
@@ -92,7 +93,7 @@ export const PUBLIC_CHECKOUT_ADDON_ERROR_STATUS: Record<PublicCheckoutAddOnError
 
 export interface PublicCheckoutErrorBody {
   error: string;
-  code?: PublicCheckoutAddOnErrorCode;
+  code?: PublicCheckoutAddOnErrorCode | PublicCheckoutDemoCodeErrorCode;
 }
 
 export const publicCheckoutAddOnSchema = z
@@ -108,6 +109,51 @@ const BROWSER_BINDING_RE = /^[0-9a-f]{64}$/;
 
 /** The issue param that names an add-on refusal code (set by this schema's own checks). */
 const CODE_PARAM = "publicCheckoutCode";
+
+/**
+ * v2.63.0 (Platform KA 5229): the demo code a buyer typed, `demoCode` beside the plan (Rello #3350). Rello's own rule
+ * (src/lib/billing/demo-codes/rules.ts `normalizeDemoCode`): trimmed and in capitals, 3 to 40 letters, numbers and
+ * hyphens, starting and ending with a letter or number. Rello stores and looks it up in capitals; a code here is only
+ * trimmed, so what Rello reads is what the buyer typed.
+ */
+export const PUBLIC_CHECKOUT_DEMO_CODE_MIN = 3;
+export const PUBLIC_CHECKOUT_DEMO_CODE_MAX = 40;
+const DEMO_CODE_SHAPE = /^[A-Z0-9][A-Z0-9-]{1,38}[A-Z0-9]$/;
+const DEMO_CODE_WORDS = `demoCode: a code is ${PUBLIC_CHECKOUT_DEMO_CODE_MIN} to ${PUBLIC_CHECKOUT_DEMO_CODE_MAX} letters, numbers and hyphens, and starts and ends with a letter or number`;
+/**
+ * Rello's demo-code refusals this package names (rules.ts `DEMO_CODE_REFUSAL_WORDS` on #3350), each 400 `{ error, code }`
+ * and charging nothing. The sale can always go on without the code.
+ *   demo_code_invalid     a code that can't be one; this schema refuses it too ({@link publicCheckoutDemoCodeIssueCode})
+ *   demo_code_doesnt_fit  (Platform KA 5333) the purchase's approved words with this code's trial don't fit the checkout
+ *                         page, on all four checkouts; the same purchase without the code is sold
+ */
+export const PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES = ["demo_code_invalid", "demo_code_doesnt_fit"] as const;
+export type PublicCheckoutDemoCodeErrorCode = (typeof PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES)[number];
+/** Rello's words for each, word for word. */
+export const PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS: Record<PublicCheckoutDemoCodeErrorCode, string> = {
+  demo_code_invalid: "We don't recognize that demo code. Check it and try again, or continue without it.",
+  demo_code_doesnt_fit: "This demo code can't be used with this combination. You can continue without it.",
+};
+export const PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS: Record<PublicCheckoutDemoCodeErrorCode, 400> = {
+  demo_code_invalid: 400,
+  demo_code_doesnt_fit: 400,
+};
+const DEMO_CODE_INVALID: PublicCheckoutDemoCodeErrorCode = "demo_code_invalid";
+const DEMO_CODE_PARAMS = { [CODE_PARAM]: DEMO_CODE_INVALID };
+
+/**
+ * Nothing, null, or only spaces is no code, as Rello reads it (`checkDemoCode`: "none", and the sale goes on): the key
+ * comes out undefined, so a body built from the parse never sends `""`. Anything else must be a string of Rello's shape,
+ * else one issue on `demoCode` with the words above and `demo_code_invalid` ({@link publicCheckoutDemoCodeIssueCode}).
+ */
+const demoCodeSchema = z.preprocess(
+  (v) => (v === null || (typeof v === "string" && v.trim() === "") ? undefined : v),
+  z
+    .string({ error: DEMO_CODE_WORDS })
+    .refine((s) => DEMO_CODE_SHAPE.test(s.trim().toUpperCase()), { message: DEMO_CODE_WORDS, params: DEMO_CODE_PARAMS })
+    .transform((s) => s.trim())
+    .optional(),
+);
 
 /**
  * The request body. The fields before `addOns` are read exactly as Rello read
@@ -144,6 +190,12 @@ export const publicCheckoutRequestSchema = z
      * `idempotency_key_reused`.
      */
     officerCount: z.number().int().min(1).optional(),
+    /**
+     * v2.63.0 (Platform KA 5229): the buyer's demo code (Rello #3350), optional. Absent, null or blank: no code, and
+     * the request is today's. Rello hashes it with the rest of the body (in capitals), so the same `idempotencyKey`
+     * with another code is 409 `idempotency_key_reused`. See {@link PUBLIC_CHECKOUT_DEMO_CODE_MIN}.
+     */
+    demoCode: demoCodeSchema,
   })
   .superRefine((body, ctx) => {
     const seen = new Set<string>();
@@ -176,6 +228,17 @@ export const publicCheckoutRequestSchema = z
     });
   });
 export type PublicCheckoutRequest = z.infer<typeof publicCheckoutRequestSchema>;
+
+/**
+ * v2.63.0 (Platform KA 5229): Rello's refusal code for one validation issue about `demoCode` (`demo_code_invalid`: a
+ * code that can't be one), or null for an issue about any other field. Rello answers it with its own words for that
+ * code, as it does for a well-shaped code nobody made.
+ */
+export function publicCheckoutDemoCodeIssueCode(issue: {
+  path: ReadonlyArray<PropertyKey>;
+}): "demo_code_invalid" | null {
+  return issue.path[0] === "demoCode" ? "demo_code_invalid" : null;
+}
 
 /**
  * The add-on refusal code of one validation issue, or null when the issue is
