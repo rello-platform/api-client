@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import * as api from "../dist/index.js";
@@ -87,8 +88,8 @@ test("a demoCode issue is told apart from every other field's", () => {
   assert.equal(api.PUBLIC_CHECKOUT_DEMO_CODE_MAX, 40);
 });
 
-// 5333, 5379 (PLATFORM AUDIT 469 GD-8278): Rello #3350 refuses a demo code in ten ways, and the refusal body's `code` is a
-// closed union here, so all ten are listed. Each with Rello's exact words and status, copied from #3350 at 44cfc3a1d:
+// 5333, 5379 (PLATFORM AUDIT 469 GD-8278): Rello #3350 refuses a demo code in ten ways, and the code of
+// PublicCheckoutAnyErrorBody is a closed union, so all ten are listed. Each with Rello's exact words and status, copied from #3350 at 44cfc3a1d:
 // src/lib/billing/demo-codes/rules.ts:66-104 (DEMO_CODE_REFUSAL_WORDS, demoCodeRefusal).
 const RELLO_REFUSALS = {
   demo_code_invalid: [400, "We don't recognize that demo code. Check it and try again, or continue without it."],
@@ -116,19 +117,63 @@ test("5379: the list is exactly Rello's ten demo refusals", () => {
 
 for (const answer of RELLO_ANSWERS) {
   const body = JSON.parse(answer.text);
-  test(`5379: Rello's ${answer.status} ${body.code} reads with its own words and status, and type-checks as PublicCheckoutErrorBody`, () => {
+  test(`5379: Rello's ${answer.status} ${body.code} reads with its own words and status, and type-checks as PublicCheckoutAnyErrorBody`, () => {
     // The body itself, as a typed caller writes it down, against the built dist/index.d.ts.
     assert.deepEqual(compileText([
-      'import type { PublicCheckoutErrorBody } from "../../dist/index.js";',
-      'import { PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS } from "../../dist/index.js";',
-      `export const body: PublicCheckoutErrorBody = ${answer.text};`,
+      'import type { PublicCheckoutAnyErrorBody } from "../../dist/index.js";',
+      'import { PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS, PUBLIC_CHECKOUT_ERROR_STATUS } from "../../dist/index.js";',
+      `export const body: PublicCheckoutAnyErrorBody = ${answer.text};`,
       `export const status: ${answer.status} = PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS.${body.code};`,
+      `export const inTheWholeMap: ${answer.status} = PUBLIC_CHECKOUT_ERROR_STATUS.${body.code};`,
     ].join("\n")), []);
     assert.ok(api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES.includes(body.code), `${body.code} is listed`);
     assert.equal(api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS[body.code], body.error);
     assert.equal(api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS[body.code], answer.status);
+    assert.equal(api.PUBLIC_CHECKOUT_ERROR_STATUS[body.code], answer.status);
   });
 }
+
+test("5387: the whole status map has every add-on code and every demo code, each with its own map's status", () => {
+  assert.deepEqual(
+    Object.keys(api.PUBLIC_CHECKOUT_ERROR_STATUS).sort(),
+    [...api.PUBLIC_CHECKOUT_ADDON_ERROR_CODES, ...Object.keys(RELLO_REFUSALS)].sort(),
+  );
+  for (const code of api.PUBLIC_CHECKOUT_ADDON_ERROR_CODES) {
+    assert.equal(api.PUBLIC_CHECKOUT_ERROR_STATUS[code], api.PUBLIC_CHECKOUT_ADDON_ERROR_STATUS[code], code);
+  }
+});
+
+// 5387 (AUDIT 469 GD-8290): what v2.64.0 published stays as it was, so a caller that compiles on it compiles here. The
+// text is v2.64.0's own (git show v2.64.0:dist/index.d.ts).
+const V2_64_DECLARATIONS = [
+  "interface PublicCheckoutErrorBody {\n    error: string;\n    code?: PublicCheckoutAddOnErrorCode;\n}\n",
+  "declare const PUBLIC_CHECKOUT_ADDON_ERROR_STATUS: Record<PublicCheckoutAddOnErrorCode, 400 | 409>;\n",
+];
+for (const dts of ["index.d.ts", "index.d.cts"]) {
+  test(`5387: ${dts} declares PublicCheckoutErrorBody and its status map exactly as v2.64.0 did`, () => {
+    const built = readFileSync(new URL(`../dist/${dts}`, import.meta.url), "utf8");
+    for (const declaration of V2_64_DECLARATIONS) assert.equal(built.split(declaration).length, 2, declaration);
+  });
+}
+
+test("5387: a v2.64.0 caller that looks the code up in PUBLIC_CHECKOUT_ADDON_ERROR_STATUS still compiles", () => {
+  assert.deepEqual(compileText([
+    'import { type PublicCheckoutErrorBody, PUBLIC_CHECKOUT_ADDON_ERROR_STATUS } from "../../dist/index.js";',
+    "export function statusFor(body: PublicCheckoutErrorBody) {",
+    "  return body.code ? PUBLIC_CHECKOUT_ADDON_ERROR_STATUS[body.code] : 400;",
+    "}",
+  ].join("\n")), []);
+});
+
+test("5387: the same lookup over every refusal is PublicCheckoutAnyErrorBody with PUBLIC_CHECKOUT_ERROR_STATUS", () => {
+  assert.deepEqual(compileText([
+    'import { type PublicCheckoutAnyErrorBody, type PublicCheckoutErrorBody, PUBLIC_CHECKOUT_ERROR_STATUS } from "../../dist/index.js";',
+    "export function statusFor(body: PublicCheckoutAnyErrorBody): 400 | 409 | 503 {",
+    "  return body.code ? PUBLIC_CHECKOUT_ERROR_STATUS[body.code] : 400;",
+    "}",
+    "export const widened = (body: PublicCheckoutErrorBody): PublicCheckoutAnyErrorBody => body;",
+  ].join("\n")), []);
+});
 
 function compile(name) {
   return diagnose(fileURLToPath(new URL(`./types/${name}`, import.meta.url)));
@@ -158,11 +203,11 @@ function diagnose(fixture, text) {
   });
 }
 
-test("type, 5333: a reader of the refusal body accepts demo_code_doesnt_fit; a request carries demoCode", () => {
+test("type, 5333: a reader of PublicCheckoutAnyErrorBody accepts demo_code_doesnt_fit; a request carries demoCode", () => {
   assert.deepEqual(compile("demo-code-5229.fixture.ts"), []);
 });
 
-test("type: the refusal code stays a closed list, and demoCode stays text", () => {
+test("type: the refusal code stays a closed list, demoCode stays text, and a demo code is not in the v2.64.0 body", () => {
   // TS2820 is TS2322 with "Did you mean": the made-up code is now near a real one (demo_code_used_up).
-  assert.deepEqual(compile("demo-code-5229-wrong.fixture.ts"), ["5 TS2820", "7 TS2322"]);
+  assert.deepEqual(compile("demo-code-5229-wrong.fixture.ts"), ["5 TS2820", "7 TS2322", "9 TS2322"]);
 });

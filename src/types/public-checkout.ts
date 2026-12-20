@@ -28,7 +28,8 @@
  * `{ status: "existing_account_detected", … }`; a refusal is `{ error, code? }`
  * with the codes in {@link PUBLIC_CHECKOUT_ADDON_ERROR_CODES} (400 unless the
  * code's own note says 409) or, for a demo code, in
- * {@link PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES}. None of them has charged anything.
+ * {@link PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES}. {@link PublicCheckoutAnyErrorBody} reads
+ * both. None of them has charged anything.
  *
  * Same `idempotencyKey` again: the same body gets the first answer back; a
  * different body is 409 `idempotency_key_reused`.
@@ -93,7 +94,7 @@ export const PUBLIC_CHECKOUT_ADDON_ERROR_STATUS: Record<PublicCheckoutAddOnError
 
 export interface PublicCheckoutErrorBody {
   error: string;
-  code?: PublicCheckoutAddOnErrorCode | PublicCheckoutDemoCodeErrorCode;
+  code?: PublicCheckoutAddOnErrorCode;
 }
 
 export const publicCheckoutAddOnSchema = z
@@ -177,6 +178,20 @@ export const PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS = {
   demo_code_unreadable: 503,
   demo_code_doesnt_fit: 400,
 } as const satisfies Record<PublicCheckoutDemoCodeErrorCode, 400 | 503>;
+/**
+ * Any refusal of POST /api/public/checkout: the add-on codes and the demo codes (v2.65.0, Platform KA 5387). A caller that
+ * sends `demoCode` reads the refusal as this, with {@link PUBLIC_CHECKOUT_ERROR_STATUS}. {@link PublicCheckoutErrorBody}
+ * keeps the add-on codes only, as v2.64.0 had it, so a caller written for v2.64.0 still compiles.
+ */
+export interface PublicCheckoutAnyErrorBody {
+  error: string;
+  code?: PublicCheckoutAddOnErrorCode | PublicCheckoutDemoCodeErrorCode;
+}
+/** HTTP status of every code a {@link PublicCheckoutAnyErrorBody} can carry. */
+export const PUBLIC_CHECKOUT_ERROR_STATUS = {
+  ...PUBLIC_CHECKOUT_ADDON_ERROR_STATUS,
+  ...PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS,
+} satisfies Record<NonNullable<PublicCheckoutAnyErrorBody["code"]>, 400 | 409 | 503>;
 const DEMO_CODE_INVALID: PublicCheckoutDemoCodeErrorCode = "demo_code_invalid";
 const DEMO_CODE_PARAMS = { [CODE_PARAM]: DEMO_CODE_INVALID };
 
