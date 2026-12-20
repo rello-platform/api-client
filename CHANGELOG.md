@@ -10,6 +10,11 @@ AUDIT 99.)
 
 Built on v2.64.0. There is no v2.63.0: this work carried that number until v2.64.0 was published first.
 
+**When you re-pin** (Platform KA 5391). A minor version may add optional fields to an existing type; it never removes, renames or retypes one, or makes one required (README, "What a version promises"). This one adds `trialDays` to the add-on types and `demoCode` to the request, so two kinds of caller need a line:
+
+- A `Record<keyof PublicCheckoutPricingAddOn, …>` (or `keyof V1AddOnRead`): add `trialDays`, or pick the columns you show.
+- A `PublicCheckoutRequest` built with `demoCode: string | null`: send `code ?? undefined`, or return the schema's parsed output.
+
 ### Added — trial lengths on the add-on readers, and what a demo code gave on a checkout's answer (Platform KA 5193, 5194)
 
 Additive: every key is optional, so a body from a Rello without them still parses to what it did.
@@ -21,7 +26,7 @@ Additive: every key is optional, so a body from a Rello without them still parse
 
 - `publicCheckoutRequestSchema` keeps an optional `demoCode` (Rello #3350 reads it beside the plan). Earlier versions dropped it, so an app that sent the parsed body lost the code. It takes exactly what Rello takes: trimmed and in capitals, 3 to 40 letters, numbers and hyphens, starting and ending with a letter or number (`PUBLIC_CHECKOUT_DEMO_CODE_MIN`, `PUBLIC_CHECKOUT_DEMO_CODE_MAX`). The parsed value is only trimmed. Absent, `null` or blank is no code, as in Rello: the key comes out undefined, never `""`. Anything else is one issue on `demoCode` with words that say the shape; `publicCheckoutDemoCodeIssueCode(issue)` gives Rello's `demo_code_invalid` for it, and null for any other field.
 - `PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES`, `…_WORDS` and `…_STATUS`: all ten ways Rello refuses a demo code, each with Rello's words and status. 400: `demo_code_invalid`, `demo_code_inactive`, `demo_code_expired`, `demo_code_wrong_plan`, `demo_code_used_up`, `demo_code_in_use`, `demo_code_already_used`, `demo_code_open_checkout`, `demo_code_doesnt_fit` (the purchase's approved words with the code's trial don't fit the checkout page; the same purchase without the code is sold). 503: `demo_code_unreadable` (Rello couldn't check it just now; a retry may work). (Platform KA 5379, PLATFORM AUDIT 469 GD-8278.)
-- Demo refusals: use `PublicCheckoutAnyErrorBody`, whose `code` is an add-on code or one of the ten above (a closed list), and `PUBLIC_CHECKOUT_ERROR_STATUS`, the status of every one of them. They are opt-in: `PublicCheckoutErrorBody` and `PUBLIC_CHECKOUT_ADDON_ERROR_STATUS` are exactly v2.64.0's, add-on codes only, so a caller that compiles on v2.64.0 compiles here (Platform KA 5387, AUDIT 469 GD-8290).
+- Demo refusals: use `PublicCheckoutAnyErrorBody`, whose `code` is an add-on code or one of the ten above (a closed list), and `PUBLIC_CHECKOUT_ERROR_STATUS`, the status of every one of them. They are opt-in: `PublicCheckoutErrorBody` and `PUBLIC_CHECKOUT_ADDON_ERROR_STATUS` are exactly v2.64.0's, add-on codes only, so a caller that looks a refusal up in them compiles here as it did (Platform KA 5387, AUDIT 469 GD-8290). In the new map each code has its own status as its type, 400, 409 or 503 (Platform KA 5391).
 - Only the public checkout's request has a schema here. Rello's `POST /api/billing/checkout`, `/api/billing/upgrade-checkout` and `/api/v1/billing/checkout` take `demoCode` as well, and this package has no request schema for them.
 
 ## v2.64.0 — 2026-12-20

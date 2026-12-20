@@ -79,8 +79,7 @@ export const PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
 ] as const;
 export type PublicCheckoutAddOnErrorCode = (typeof PUBLIC_CHECKOUT_ADDON_ERROR_CODES)[number];
 
-/** HTTP status of each refusal code. */
-export const PUBLIC_CHECKOUT_ADDON_ERROR_STATUS: Record<PublicCheckoutAddOnErrorCode, 400 | 409> = {
+const ADDON_ERROR_STATUS = {
   addon_not_offered: 400,
   addon_included_in_plan: 400,
   addon_quantity_out_of_range: 400,
@@ -90,7 +89,9 @@ export const PUBLIC_CHECKOUT_ADDON_ERROR_STATUS: Record<PublicCheckoutAddOnError
   addon_already_active: 409,
   officer_count_not_offered: 400,
   officer_count_out_of_range: 400,
-};
+} as const satisfies Record<PublicCheckoutAddOnErrorCode, 400 | 409>;
+/** HTTP status of each refusal code. Typed `400 | 409` for every code, as v2.64.0 published it. */
+export const PUBLIC_CHECKOUT_ADDON_ERROR_STATUS: Record<PublicCheckoutAddOnErrorCode, 400 | 409> = { ...ADDON_ERROR_STATUS };
 
 export interface PublicCheckoutErrorBody {
   error: string;
@@ -187,11 +188,11 @@ export interface PublicCheckoutAnyErrorBody {
   error: string;
   code?: PublicCheckoutAddOnErrorCode | PublicCheckoutDemoCodeErrorCode;
 }
-/** HTTP status of every code a {@link PublicCheckoutAnyErrorBody} can carry. */
+/** HTTP status of every code a {@link PublicCheckoutAnyErrorBody} can carry, typed per code. */
 export const PUBLIC_CHECKOUT_ERROR_STATUS = {
-  ...PUBLIC_CHECKOUT_ADDON_ERROR_STATUS,
+  ...ADDON_ERROR_STATUS,
   ...PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS,
-} satisfies Record<NonNullable<PublicCheckoutAnyErrorBody["code"]>, 400 | 409 | 503>;
+} as const satisfies Record<NonNullable<PublicCheckoutAnyErrorBody["code"]>, 400 | 409 | 503>;
 const DEMO_CODE_INVALID: PublicCheckoutDemoCodeErrorCode = "demo_code_invalid";
 const DEMO_CODE_PARAMS = { [CODE_PARAM]: DEMO_CODE_INVALID };
 

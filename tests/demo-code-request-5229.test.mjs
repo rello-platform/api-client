@@ -143,6 +143,21 @@ test("5387: the whole status map has every add-on code and every demo code, each
   }
 });
 
+// 5391 (AUDIT 469 GH-5500): the new map is typed per code, so writing an add-on refusal's other status down doesn't compile.
+test("5391: each add-on code's status in the whole map is its own literal; the other one does not compile", () => {
+  const statusLine = (code, status) => [
+    'import { PUBLIC_CHECKOUT_ERROR_STATUS } from "../../dist/index.js";',
+    `export const status: ${status} = PUBLIC_CHECKOUT_ERROR_STATUS.${code};`,
+  ].join("\n");
+  assert.equal(api.PUBLIC_CHECKOUT_ADDON_ERROR_CODES.length, 9);
+  for (const code of api.PUBLIC_CHECKOUT_ADDON_ERROR_CODES) {
+    const own = api.PUBLIC_CHECKOUT_ERROR_STATUS[code];
+    const other = own === 400 ? 409 : 400;
+    assert.deepEqual(compileText(statusLine(code, own)), [], `${code} is ${own}`);
+    assert.deepEqual(compileText(statusLine(code, other)), ["2 TS2322"], `${code} is not ${other}`);
+  }
+});
+
 // 5387 (AUDIT 469 GD-8290): what v2.64.0 published stays as it was, so a caller that compiles on it compiles here. The
 // text is v2.64.0's own (git show v2.64.0:dist/index.d.ts).
 const V2_64_DECLARATIONS = [

@@ -2,6 +2,24 @@
 
 Unified API client for Rello platform apps: `createRelloClient` for Rello, `createServiceClient` for any other platform service. Release notes: [CHANGELOG.md](./CHANGELOG.md).
 
+## What a version promises
+
+A minor version may **add**: new exports, and optional fields on an existing schema or the type inferred from it.
+
+A minor version never:
+
+- removes or renames an export;
+- removes or retypes an existing field;
+- makes an optional field required;
+- adds a required field to a type callers build.
+
+An added optional field can still stop two kinds of caller from compiling when they re-pin. Both are allowed for, so expect them:
+
+- **A `Record<keyof SomeType, …>` that lists every field** asks for the new one. Add it, or name the fields you use: `Pick<SomeType, "name" | "monthlyPriceCents">`.
+- **An object that already carries a field of the new name with another type**, such as `null` where the schema's output is `string | undefined`. Send `value ?? undefined`, or return what the schema's `parse` gives you.
+
+Nothing changes while an app stays on its pinned tag.
+
 ## Property Engine listings (v2.64.0, SL-4)
 
 An agent's own listings in Property Engine (PE #242). The key needs `listings:read` (reads) and `listings:write` (writes). A platform key always names the tenant; `agentId` narrows to one agent's listings.

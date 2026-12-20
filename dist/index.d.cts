@@ -6499,7 +6499,7 @@ declare const PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY = 1;
  */
 declare const PUBLIC_CHECKOUT_ADDON_ERROR_CODES: readonly ["addon_not_offered", "addon_included_in_plan", "addon_quantity_out_of_range", "addon_price_not_configured", "addon_duplicate", "idempotency_key_reused", "addon_already_active", "officer_count_not_offered", "officer_count_out_of_range"];
 type PublicCheckoutAddOnErrorCode = (typeof PUBLIC_CHECKOUT_ADDON_ERROR_CODES)[number];
-/** HTTP status of each refusal code. */
+/** HTTP status of each refusal code. Typed `400 | 409` for every code, as v2.64.0 published it. */
 declare const PUBLIC_CHECKOUT_ADDON_ERROR_STATUS: Record<PublicCheckoutAddOnErrorCode, 400 | 409>;
 interface PublicCheckoutErrorBody {
     error: string;
@@ -6564,27 +6564,27 @@ interface PublicCheckoutAnyErrorBody {
     error: string;
     code?: PublicCheckoutAddOnErrorCode | PublicCheckoutDemoCodeErrorCode;
 }
-/** HTTP status of every code a {@link PublicCheckoutAnyErrorBody} can carry. */
+/** HTTP status of every code a {@link PublicCheckoutAnyErrorBody} can carry, typed per code. */
 declare const PUBLIC_CHECKOUT_ERROR_STATUS: {
-    demo_code_invalid: 400;
-    demo_code_inactive: 400;
-    demo_code_expired: 400;
-    demo_code_wrong_plan: 400;
-    demo_code_used_up: 400;
-    demo_code_in_use: 400;
-    demo_code_already_used: 400;
-    demo_code_open_checkout: 400;
-    demo_code_unreadable: 503;
-    demo_code_doesnt_fit: 400;
-    idempotency_key_reused: 400 | 409;
-    addon_price_not_configured: 400 | 409;
-    addon_not_offered: 400 | 409;
-    addon_already_active: 400 | 409;
-    addon_included_in_plan: 400 | 409;
-    addon_quantity_out_of_range: 400 | 409;
-    addon_duplicate: 400 | 409;
-    officer_count_not_offered: 400 | 409;
-    officer_count_out_of_range: 400 | 409;
+    readonly demo_code_invalid: 400;
+    readonly demo_code_inactive: 400;
+    readonly demo_code_expired: 400;
+    readonly demo_code_wrong_plan: 400;
+    readonly demo_code_used_up: 400;
+    readonly demo_code_in_use: 400;
+    readonly demo_code_already_used: 400;
+    readonly demo_code_open_checkout: 400;
+    readonly demo_code_unreadable: 503;
+    readonly demo_code_doesnt_fit: 400;
+    readonly addon_not_offered: 400;
+    readonly addon_included_in_plan: 400;
+    readonly addon_quantity_out_of_range: 400;
+    readonly addon_price_not_configured: 409;
+    readonly addon_duplicate: 400;
+    readonly idempotency_key_reused: 409;
+    readonly addon_already_active: 409;
+    readonly officer_count_not_offered: 400;
+    readonly officer_count_out_of_range: 400;
 };
 /**
  * The request body. The fields before `addOns` are read exactly as Rello read

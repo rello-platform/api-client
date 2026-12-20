@@ -4413,7 +4413,7 @@ var PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
   "officer_count_not_offered",
   "officer_count_out_of_range"
 ];
-var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
+var ADDON_ERROR_STATUS = {
   addon_not_offered: 400,
   addon_included_in_plan: 400,
   addon_quantity_out_of_range: 400,
@@ -4424,6 +4424,7 @@ var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
   officer_count_not_offered: 400,
   officer_count_out_of_range: 400
 };
+var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = { ...ADDON_ERROR_STATUS };
 var publicCheckoutAddOnSchema = import_zod10.z.object({
   catalogKey: import_zod10.z.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
   quantity: import_zod10.z.number().int().min(1).max(PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY)
@@ -4472,7 +4473,7 @@ var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS = {
   demo_code_doesnt_fit: 400
 };
 var PUBLIC_CHECKOUT_ERROR_STATUS = {
-  ...PUBLIC_CHECKOUT_ADDON_ERROR_STATUS,
+  ...ADDON_ERROR_STATUS,
   ...PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS
 };
 var DEMO_CODE_INVALID = "demo_code_invalid";
