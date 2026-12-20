@@ -3961,7 +3961,12 @@ var v1AddOnReadFields = {
    */
   key: z8.string().min(1).nullable().optional(),
   isActive: z8.boolean(),
-  tenantAddOn: v1AddOnTenantSubscriptionSchema.nullable()
+  tenantAddOn: v1AddOnTenantSubscriptionSchema.nullable(),
+  /**
+   * The add-on's free trial, in whole days, as a checkout would give it today (Platform KA 5186/5193). Absent: it has
+   * no trial, Rello could not read the length, or a Rello that predates the field. Never assume a length when absent.
+   */
+  trialDays: z8.number().int().min(1).max(730).optional()
 };
 var v1AddOnReadSchema = z8.discriminatedUnion("type", [
   z8.object({ ...v1AddOnReadFields, type: z8.literal("RECURRING"), price: addOnUnitPriceSchema }),
@@ -4118,7 +4123,7 @@ var PUBLIC_CHECKOUT_ADDON_ERROR_CODES = [
   "officer_count_not_offered",
   "officer_count_out_of_range"
 ];
-var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
+var ADDON_ERROR_STATUS = {
   addon_not_offered: 400,
   addon_included_in_plan: 400,
   addon_quantity_out_of_range: 400,
@@ -4129,6 +4134,7 @@ var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = {
   officer_count_not_offered: 400,
   officer_count_out_of_range: 400
 };
+var PUBLIC_CHECKOUT_ADDON_ERROR_STATUS = { ...ADDON_ERROR_STATUS };
 var publicCheckoutAddOnSchema = z10.object({
   catalogKey: z10.enum(PUBLIC_CHECKOUT_ADDON_KEYS),
   quantity: z10.number().int().min(1).max(PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY)
@@ -4136,6 +4142,56 @@ var publicCheckoutAddOnSchema = z10.object({
 var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var BROWSER_BINDING_RE = /^[0-9a-f]{64}$/;
 var CODE_PARAM = "publicCheckoutCode";
+var PUBLIC_CHECKOUT_DEMO_CODE_MIN = 3;
+var PUBLIC_CHECKOUT_DEMO_CODE_MAX = 40;
+var DEMO_CODE_SHAPE = /^[A-Z0-9][A-Z0-9-]{1,38}[A-Z0-9]$/;
+var DEMO_CODE_WORDS = `demoCode: a code is ${PUBLIC_CHECKOUT_DEMO_CODE_MIN} to ${PUBLIC_CHECKOUT_DEMO_CODE_MAX} letters, numbers and hyphens, and starts and ends with a letter or number`;
+var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES = [
+  "demo_code_invalid",
+  "demo_code_inactive",
+  "demo_code_expired",
+  "demo_code_wrong_plan",
+  "demo_code_used_up",
+  "demo_code_in_use",
+  "demo_code_already_used",
+  "demo_code_open_checkout",
+  "demo_code_unreadable",
+  "demo_code_doesnt_fit"
+];
+var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS = {
+  demo_code_invalid: "We don't recognize that demo code. Check it and try again, or continue without it.",
+  demo_code_inactive: "That demo code has been turned off. You can continue without it.",
+  demo_code_expired: "That demo code has expired. You can continue without it.",
+  demo_code_wrong_plan: "That demo code doesn't work for this plan. Pick the plan it is for, or continue without it.",
+  demo_code_used_up: "That demo code has been used as many times as it allows. You can continue without it.",
+  demo_code_in_use: "The last use of that demo code is being held by a checkout that isn't finished. Try again in a couple of hours, or continue without it.",
+  demo_code_already_used: "Your company has already used that demo code for this. You can continue without it.",
+  demo_code_open_checkout: "You already have a checkout open with that demo code. Finish that one, try again in a couple of hours, or continue without it.",
+  demo_code_unreadable: "We couldn't check that demo code just now. Try again in a moment, or continue without it.",
+  demo_code_doesnt_fit: "This demo code can't be used with this combination. You can continue without it."
+};
+var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS = {
+  demo_code_invalid: 400,
+  demo_code_inactive: 400,
+  demo_code_expired: 400,
+  demo_code_wrong_plan: 400,
+  demo_code_used_up: 400,
+  demo_code_in_use: 400,
+  demo_code_already_used: 400,
+  demo_code_open_checkout: 400,
+  demo_code_unreadable: 503,
+  demo_code_doesnt_fit: 400
+};
+var PUBLIC_CHECKOUT_ERROR_STATUS = {
+  ...ADDON_ERROR_STATUS,
+  ...PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS
+};
+var DEMO_CODE_INVALID = "demo_code_invalid";
+var DEMO_CODE_PARAMS = { [CODE_PARAM]: DEMO_CODE_INVALID };
+var demoCodeSchema = z10.preprocess(
+  (v) => v === null || typeof v === "string" && v.trim() === "" ? void 0 : v,
+  z10.string({ error: DEMO_CODE_WORDS }).refine((s) => DEMO_CODE_SHAPE.test(s.trim().toUpperCase()), { message: DEMO_CODE_WORDS, params: DEMO_CODE_PARAMS }).transform((s) => s.trim()).optional()
+).optional();
 var publicCheckoutRequestSchema = z10.object({
   appSlug: z10.string(),
   planSlug: z10.string().refine((s) => s.trim().length > 0, { message: "planSlug must not be blank" }),
@@ -4161,7 +4217,13 @@ var publicCheckoutRequestSchema = z10.object({
    * hashes it with the rest of the body, so the same `idempotencyKey` with another count is 409
    * `idempotency_key_reused`.
    */
-  officerCount: z10.number().int().min(1).optional()
+  officerCount: z10.number().int().min(1).optional(),
+  /**
+   * v2.65.0 (Platform KA 5229): the buyer's demo code (Rello #3350), optional. Absent, null or blank: no code, and
+   * the request is today's. Rello hashes it with the rest of the body (in capitals), so the same `idempotencyKey`
+   * with another code is 409 `idempotency_key_reused`. See {@link PUBLIC_CHECKOUT_DEMO_CODE_MIN}.
+   */
+  demoCode: demoCodeSchema
 }).superRefine((body, ctx) => {
   const seen = /* @__PURE__ */ new Set();
   (body.addOns ?? []).forEach((line, i) => {
@@ -4192,6 +4254,9 @@ var publicCheckoutRequestSchema = z10.object({
     }
   });
 });
+function publicCheckoutDemoCodeIssueCode(issue) {
+  return issue.path[0] === "demoCode" ? "demo_code_invalid" : null;
+}
 function publicCheckoutAddOnIssueCode(issue) {
   if (issue.path[0] !== "addOns") return null;
   const named = issue.params?.[CODE_PARAM];
@@ -4207,8 +4272,17 @@ var publicCheckoutPricingAddOnSchema = z10.object({
   name: z10.string(),
   monthlyPriceCents: z10.number().int().nonnegative().nullable(),
   yearlyPriceCents: z10.number().int().nonnegative().nullable(),
-  maxQuantity: z10.number().int().nonnegative().nullable()
+  maxQuantity: z10.number().int().nonnegative().nullable(),
+  /** The add-on's free trial, in whole days (Platform KA 5186/5193). Absent: no trial, or Rello could not read its length. Never assume one. */
+  trialDays: z10.number().int().min(1).max(730).optional()
 });
+var publicCheckoutDemoSchema = z10.object({
+  code: z10.string().min(1),
+  days: z10.number().int().min(1).max(730),
+  trialEndsAt: z10.string().datetime({ offset: true }),
+  covers: z10.array(z10.string().min(1)).min(1)
+});
+var publicCheckoutDemoAnswerSchema = z10.object({ demo: publicCheckoutDemoSchema.optional() });
 var publicPricingCompanyPaidTextingSetupSchema = z10.object({
   feeSlug: z10.string().min(1).max(64).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
   amountCents: z10.number().int().positive(),
@@ -4333,6 +4407,12 @@ export {
   PUBLIC_CHECKOUT_ADDON_KEYS,
   PUBLIC_CHECKOUT_ADDON_MAX_QUANTITY,
   PUBLIC_CHECKOUT_CYR_QUANTITY,
+  PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES,
+  PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS,
+  PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS,
+  PUBLIC_CHECKOUT_DEMO_CODE_MAX,
+  PUBLIC_CHECKOUT_DEMO_CODE_MIN,
+  PUBLIC_CHECKOUT_ERROR_STATUS,
   PUBLIC_CHECKOUT_REFI_RADAR_QUANTITY,
   PlanSwitchApiError,
   PropertyEngineListings,
@@ -4458,6 +4538,9 @@ export {
   provisionedAgentSchema,
   publicCheckoutAddOnIssueCode,
   publicCheckoutAddOnSchema,
+  publicCheckoutDemoAnswerSchema,
+  publicCheckoutDemoCodeIssueCode,
+  publicCheckoutDemoSchema,
   publicCheckoutPricingAddOnSchema,
   publicCheckoutRequestSchema,
   publicPricingCompanyPaidTextingSetupSchema,
