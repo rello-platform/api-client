@@ -87,25 +87,71 @@ test("a demoCode issue is told apart from every other field's", () => {
   assert.equal(api.PUBLIC_CHECKOUT_DEMO_CODE_MAX, 40);
 });
 
-// 5333 (KA ruling on 5231): Rello #3350 answers 400 demo_code_doesnt_fit on all four checkouts. The refusal body's
-// `code` is a closed union here, so the code is added with Rello's exact words (rules.ts DEMO_CODE_REFUSAL_WORDS).
-const RELLO_WORDS = {
-  demo_code_invalid: "We don't recognize that demo code. Check it and try again, or continue without it.",
-  demo_code_doesnt_fit: "This demo code can't be used with this combination. You can continue without it.",
+// 5333, 5379 (PLATFORM AUDIT 469 GD-8278): Rello #3350 refuses a demo code in ten ways, and the refusal body's `code` is a
+// closed union here, so all ten are listed. Each with Rello's exact words and status, copied from #3350 at 44cfc3a1d:
+// src/lib/billing/demo-codes/rules.ts:66-104 (DEMO_CODE_REFUSAL_WORDS, demoCodeRefusal).
+const RELLO_REFUSALS = {
+  demo_code_invalid: [400, "We don't recognize that demo code. Check it and try again, or continue without it."],
+  demo_code_inactive: [400, "That demo code has been turned off. You can continue without it."],
+  demo_code_expired: [400, "That demo code has expired. You can continue without it."],
+  demo_code_wrong_plan: [400, "That demo code doesn't work for this plan. Pick the plan it is for, or continue without it."],
+  demo_code_used_up: [400, "That demo code has been used as many times as it allows. You can continue without it."],
+  demo_code_in_use: [400, "The last use of that demo code is being held by a checkout that isn't finished. Try again in a couple of hours, or continue without it."],
+  demo_code_already_used: [400, "Your company has already used that demo code for this. You can continue without it."],
+  demo_code_open_checkout: [400, "You already have a checkout open with that demo code. Finish that one, try again in a couple of hours, or continue without it."],
+  demo_code_unreadable: [503, "We couldn't check that demo code just now. Try again in a moment, or continue without it."],
+  demo_code_doesnt_fit: [400, "This demo code can't be used with this combination. You can continue without it."],
 };
+// The answer as Rello makes it: demoCodeRefusal(code) → { code, message, status }, then the route's demoRefusal
+// (src/app/api/public/checkout/route.ts:107-109) → `{ error: message, code }` with that status.
+const demoCodeRefusal = (code) => ({ code, message: RELLO_REFUSALS[code][1], status: RELLO_REFUSALS[code][0] });
+const demoRefusal = (refusal) => ({ status: refusal.status, text: JSON.stringify({ error: refusal.message, code: refusal.code }) });
+const RELLO_ANSWERS = Object.keys(RELLO_REFUSALS).map((code) => demoRefusal(demoCodeRefusal(code)));
 
-test("5333: demo_code_doesnt_fit and demo_code_invalid are listed, each with Rello's words and its 400", () => {
-  assert.deepEqual([...api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES].sort(), Object.keys(RELLO_WORDS).sort());
-  assert.deepEqual(api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS, RELLO_WORDS);
-  for (const code of api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES) assert.equal(api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS[code], 400, code);
+test("5379: the list is exactly Rello's ten demo refusals", () => {
+  assert.deepEqual([...api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES].sort(), Object.keys(RELLO_REFUSALS).sort());
+  assert.deepEqual(Object.keys(api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS).sort(), Object.keys(RELLO_REFUSALS).sort());
+  assert.deepEqual(Object.keys(api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS).sort(), Object.keys(RELLO_REFUSALS).sort());
 });
 
+for (const answer of RELLO_ANSWERS) {
+  const body = JSON.parse(answer.text);
+  test(`5379: Rello's ${answer.status} ${body.code} reads with its own words and status, and type-checks as PublicCheckoutErrorBody`, () => {
+    // The body itself, as a typed caller writes it down, against the built dist/index.d.ts.
+    assert.deepEqual(compileText([
+      'import type { PublicCheckoutErrorBody } from "../../dist/index.js";',
+      'import { PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS } from "../../dist/index.js";',
+      `export const body: PublicCheckoutErrorBody = ${answer.text};`,
+      `export const status: ${answer.status} = PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS.${body.code};`,
+    ].join("\n")), []);
+    assert.ok(api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES.includes(body.code), `${body.code} is listed`);
+    assert.equal(api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS[body.code], body.error);
+    assert.equal(api.PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS[body.code], answer.status);
+  });
+}
+
 function compile(name) {
-  const fixture = fileURLToPath(new URL(`./types/${name}`, import.meta.url));
-  const program = ts.createProgram([fixture], {
+  return diagnose(fileURLToPath(new URL(`./types/${name}`, import.meta.url)));
+}
+
+// A fixture that is only text: never written to disk, read as if it sat beside the others in tests/types/.
+function compileText(text) {
+  return diagnose(fileURLToPath(new URL("./types/rello-answer.virtual.ts", import.meta.url)), text);
+}
+
+function diagnose(fixture, text) {
+  const options = {
     strict: true, noEmit: true, target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ["lib.es2020.d.ts", "lib.dom.d.ts"], skipLibCheck: true, types: [],
-  });
+  };
+  const host = ts.createCompilerHost(options);
+  if (text !== undefined) {
+    const { getSourceFile, fileExists, readFile } = host;
+    host.getSourceFile = (file, ...rest) => (file === fixture ? ts.createSourceFile(file, text, ts.ScriptTarget.ES2020) : getSourceFile.call(host, file, ...rest));
+    host.fileExists = (file) => file === fixture || fileExists.call(host, file);
+    host.readFile = (file) => (file === fixture ? text : readFile.call(host, file));
+  }
+  const program = ts.createProgram([fixture], options, host);
   return ts.getPreEmitDiagnostics(program).map((d) => {
     const where = d.file && d.start !== undefined ? `${d.file.getLineAndCharacterOfPosition(d.start).line + 1}` : "?";
     return `${where} TS${d.code}`;
@@ -117,5 +163,6 @@ test("type, 5333: a reader of the refusal body accepts demo_code_doesnt_fit; a r
 });
 
 test("type: the refusal code stays a closed list, and demoCode stays text", () => {
-  assert.deepEqual(compile("demo-code-5229-wrong.fixture.ts"), ["5 TS2322", "7 TS2322"]);
+  // TS2820 is TS2322 with "Did you mean": the made-up code is now near a real one (demo_code_used_up).
+  assert.deepEqual(compile("demo-code-5229-wrong.fixture.ts"), ["5 TS2820", "7 TS2322"]);
 });

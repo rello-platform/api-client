@@ -121,23 +121,62 @@ export const PUBLIC_CHECKOUT_DEMO_CODE_MAX = 40;
 const DEMO_CODE_SHAPE = /^[A-Z0-9][A-Z0-9-]{1,38}[A-Z0-9]$/;
 const DEMO_CODE_WORDS = `demoCode: a code is ${PUBLIC_CHECKOUT_DEMO_CODE_MIN} to ${PUBLIC_CHECKOUT_DEMO_CODE_MAX} letters, numbers and hyphens, and starts and ends with a letter or number`;
 /**
- * Rello's demo-code refusals this package names (rules.ts `DEMO_CODE_REFUSAL_WORDS` on #3350), each 400 `{ error, code }`
- * and charging nothing. The sale can always go on without the code.
- *   demo_code_invalid     a code that can't be one; this schema refuses it too ({@link publicCheckoutDemoCodeIssueCode})
- *   demo_code_doesnt_fit  (Platform KA 5333) the purchase's approved words with this code's trial don't fit the checkout
- *                         page, on all four checkouts; the same purchase without the code is sold
+ * Every refusal Rello gives a demo code (rules.ts `DemoCodeRefusalCode` on #3350): `{ error, code }`, 400, or 503 when
+ * the code couldn't be read. Nothing is charged, and the sale can always go on without the code.
+ *   demo_code_invalid        a code nobody made, or one that can't be one; this schema refuses the second kind too
+ *                            ({@link publicCheckoutDemoCodeIssueCode})
+ *   demo_code_inactive       turned off
+ *   demo_code_expired        past its last day
+ *   demo_code_wrong_plan     it covers neither this plan nor an add-on in the purchase
+ *   demo_code_used_up        every use it allows is taken
+ *   demo_code_in_use         its last use is held by a checkout that isn't finished; a later try may work
+ *   demo_code_already_used   this company has had it for what it is buying
+ *   demo_code_open_checkout  this buyer already has a checkout open with it
+ *   demo_code_unreadable     503: Rello couldn't check it just now; a retry may work
+ *   demo_code_doesnt_fit     (Platform KA 5333) the purchase's approved words with this code's trial don't fit the checkout
+ *                            page, on all four checkouts; the same purchase without the code is sold
  */
-export const PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES = ["demo_code_invalid", "demo_code_doesnt_fit"] as const;
+export const PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES = [
+  "demo_code_invalid",
+  "demo_code_inactive",
+  "demo_code_expired",
+  "demo_code_wrong_plan",
+  "demo_code_used_up",
+  "demo_code_in_use",
+  "demo_code_already_used",
+  "demo_code_open_checkout",
+  "demo_code_unreadable",
+  "demo_code_doesnt_fit",
+] as const;
 export type PublicCheckoutDemoCodeErrorCode = (typeof PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES)[number];
 /** Rello's words for each, word for word. */
 export const PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS: Record<PublicCheckoutDemoCodeErrorCode, string> = {
   demo_code_invalid: "We don't recognize that demo code. Check it and try again, or continue without it.",
+  demo_code_inactive: "That demo code has been turned off. You can continue without it.",
+  demo_code_expired: "That demo code has expired. You can continue without it.",
+  demo_code_wrong_plan: "That demo code doesn't work for this plan. Pick the plan it is for, or continue without it.",
+  demo_code_used_up: "That demo code has been used as many times as it allows. You can continue without it.",
+  demo_code_in_use:
+    "The last use of that demo code is being held by a checkout that isn't finished. Try again in a couple of hours, or continue without it.",
+  demo_code_already_used: "Your company has already used that demo code for this. You can continue without it.",
+  demo_code_open_checkout:
+    "You already have a checkout open with that demo code. Finish that one, try again in a couple of hours, or continue without it.",
+  demo_code_unreadable: "We couldn't check that demo code just now. Try again in a moment, or continue without it.",
   demo_code_doesnt_fit: "This demo code can't be used with this combination. You can continue without it.",
 };
-export const PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS: Record<PublicCheckoutDemoCodeErrorCode, 400> = {
+/** HTTP status of each, typed per code. */
+export const PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS = {
   demo_code_invalid: 400,
+  demo_code_inactive: 400,
+  demo_code_expired: 400,
+  demo_code_wrong_plan: 400,
+  demo_code_used_up: 400,
+  demo_code_in_use: 400,
+  demo_code_already_used: 400,
+  demo_code_open_checkout: 400,
+  demo_code_unreadable: 503,
   demo_code_doesnt_fit: 400,
-};
+} as const satisfies Record<PublicCheckoutDemoCodeErrorCode, 400 | 503>;
 const DEMO_CODE_INVALID: PublicCheckoutDemoCodeErrorCode = "demo_code_invalid";
 const DEMO_CODE_PARAMS = { [CODE_PARAM]: DEMO_CODE_INVALID };
 

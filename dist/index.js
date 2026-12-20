@@ -4145,13 +4145,40 @@ var PUBLIC_CHECKOUT_DEMO_CODE_MIN = 3;
 var PUBLIC_CHECKOUT_DEMO_CODE_MAX = 40;
 var DEMO_CODE_SHAPE = /^[A-Z0-9][A-Z0-9-]{1,38}[A-Z0-9]$/;
 var DEMO_CODE_WORDS = `demoCode: a code is ${PUBLIC_CHECKOUT_DEMO_CODE_MIN} to ${PUBLIC_CHECKOUT_DEMO_CODE_MAX} letters, numbers and hyphens, and starts and ends with a letter or number`;
-var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES = ["demo_code_invalid", "demo_code_doesnt_fit"];
+var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_CODES = [
+  "demo_code_invalid",
+  "demo_code_inactive",
+  "demo_code_expired",
+  "demo_code_wrong_plan",
+  "demo_code_used_up",
+  "demo_code_in_use",
+  "demo_code_already_used",
+  "demo_code_open_checkout",
+  "demo_code_unreadable",
+  "demo_code_doesnt_fit"
+];
 var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_WORDS = {
   demo_code_invalid: "We don't recognize that demo code. Check it and try again, or continue without it.",
+  demo_code_inactive: "That demo code has been turned off. You can continue without it.",
+  demo_code_expired: "That demo code has expired. You can continue without it.",
+  demo_code_wrong_plan: "That demo code doesn't work for this plan. Pick the plan it is for, or continue without it.",
+  demo_code_used_up: "That demo code has been used as many times as it allows. You can continue without it.",
+  demo_code_in_use: "The last use of that demo code is being held by a checkout that isn't finished. Try again in a couple of hours, or continue without it.",
+  demo_code_already_used: "Your company has already used that demo code for this. You can continue without it.",
+  demo_code_open_checkout: "You already have a checkout open with that demo code. Finish that one, try again in a couple of hours, or continue without it.",
+  demo_code_unreadable: "We couldn't check that demo code just now. Try again in a moment, or continue without it.",
   demo_code_doesnt_fit: "This demo code can't be used with this combination. You can continue without it."
 };
 var PUBLIC_CHECKOUT_DEMO_CODE_ERROR_STATUS = {
   demo_code_invalid: 400,
+  demo_code_inactive: 400,
+  demo_code_expired: 400,
+  demo_code_wrong_plan: 400,
+  demo_code_used_up: 400,
+  demo_code_in_use: 400,
+  demo_code_already_used: 400,
+  demo_code_open_checkout: 400,
+  demo_code_unreadable: 503,
   demo_code_doesnt_fit: 400
 };
 var DEMO_CODE_INVALID = "demo_code_invalid";
