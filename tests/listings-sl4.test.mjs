@@ -288,6 +288,39 @@ test("uploadPhoto: the same file again (200 duplicate) is PE's answer; 413, 415 
   }
 });
 
+test("uploadPhoto: a 503 PHOTO_STORE_FAILED carries PE's retryable: true on the error body (ListingPhotoUploadErrorResponse)", async () => {
+  await withFetch({ status: 503, body: { error: "again", code: "PHOTO_STORE_FAILED", retryable: true } }, async () => {
+    const e = await pe().listings.uploadPhoto("lst_1", { tenantId: "ten_1", photo: new Blob(["x"]) }).then(() => null, (err) => err);
+    assert.ok(e instanceof RelloError);
+    assert.equal(e.statusCode, 503);
+    assert.deepEqual(e.body, { error: "again", code: "PHOTO_STORE_FAILED", retryable: true });
+    assert.equal(e.body.retryable, true);
+  });
+});
+
+// PLATFORM AUDIT 464 GD-8234: multipart is the photo upload's own. ServiceClient's public post and patch send every body as
+// main sent it: JSON.stringify with application/json, a FormData included (main's wire: ["application/json", "{}"]).
+test("post and patch keep main's serialization for every body: a FormData is JSON \"{}\" with application/json; only uploadPhoto sends multipart", async () => {
+  for (const verb of ["post", "patch"]) {
+    const form = new FormData();
+    form.append("x", "1");
+    await withFetch({ status: 200, body: {} }, async (calls) => {
+      await pe()[verb]("/synthetic", form, "ten_1");
+      await pe()[verb]("/synthetic", { x: 1 }, "ten_1");
+      assert.deepEqual(
+        calls.map((c) => [headerOf(c, "content-type"), c.init.body instanceof FormData ? "FormData" : c.init.body]),
+        [["application/json", "{}"], ["application/json", '{"x":1}']],
+        verb,
+      );
+    });
+  }
+  await withFetch({ status: 201, body: { photo: PHOTO, duplicate: false } }, async (calls) => {
+    await pe().listings.uploadPhoto("lst_1", { tenantId: "ten_1", photo: new Blob(["x"]) });
+    assert.ok(calls[0].init.body instanceof FormData);
+    assert.equal(headerOf(calls[0], "content-type"), null);
+  });
+});
+
 test("uploadPhoto: no photo, or no tenant, is refused before any fetch", async () => {
   await withFetch({ body: {} }, async (calls) => {
     await assert.rejects(pe().listings.uploadPhoto("lst_1", { tenantId: "ten_1", photo: "not a file" }), (e) => e instanceof ListingInputError && e.field === "photo");

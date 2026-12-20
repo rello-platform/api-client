@@ -70,6 +70,13 @@ test("type: the equality check refuses a renamed field, an optional one, a widen
   assert.deepEqual([...lines].sort((a, b) => a - b), [12, 13, 14, 15], d.join("\n"));
 });
 
+// PLATFORM AUDIT 464 GD-8235: PE's photo route answers 503 PHOTO_STORE_FAILED with retryable: true (photos/route.ts:80-83),
+// which PE's ListingErrorResponse does not declare. The pinned copy stays verbatim; the client owns the wider upload type.
+test("type: ListingPhotoUploadErrorResponse is PE's ListingErrorResponse plus an optional retryable, and reads it", () => {
+  assert.deepEqual(diagnosticsOf("listings-upload-error.fixture.ts"), []);
+  assert.doesNotMatch(peFile("src/lib/listings/types.ts"), /retryable/);
+});
+
 test("the statuses, request whitelists, request-key pattern and list limit are PE's", () => {
   const types = peFile("src/lib/listings/types.ts");
   const validate = peFile("src/lib/listings/validate.ts");

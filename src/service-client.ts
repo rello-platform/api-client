@@ -109,8 +109,8 @@ export class ServiceClient {
    * errors. Other targets will 404.
    */
   get listings(): PropertyEngineListings {
-    this.listingsClient ??= new PropertyEngineListings((method, path, body) =>
-      this.send(method, path, body, undefined, getPropertyEngineHeaders(this.apiKey)),
+    this.listingsClient ??= new PropertyEngineListings((method, path, body, options) =>
+      this.send(method, path, body, undefined, getPropertyEngineHeaders(this.apiKey), options?.multipart === true),
     );
     return this.listingsClient;
   }
@@ -238,18 +238,21 @@ export class ServiceClient {
   /**
    * One request: a 2xx answers its status and parsed body (undefined for 204); anything else throws the error class for
    * its status. `baseHeaders` replaces the default Content-Type and Authorization pair (the listings client passes
-   * getPropertyEngineHeaders). A FormData body is sent as multipart: no Content-Type of ours, fetch sets the boundary.
+   * getPropertyEngineHeaders). `multipart` (the listings photo upload only, never post/patch: PLATFORM AUDIT 464
+   * GD-8234) sends a FormData body as multipart, with no Content-Type of ours (fetch sets the boundary); without it every
+   * body is JSON.stringify'd with application/json, as main sent it.
    */
   private async send(
     method: string,
     path: string,
     body: unknown,
     tenantId?: string,
-    baseHeaders?: Record<string, string>
+    baseHeaders?: Record<string, string>,
+    multipartBody = false
   ): Promise<{ status: number; body: unknown }> {
     const requestId = randomUUID();
     const url = `${this.baseUrl}${path}`;
-    const multipart = typeof FormData !== "undefined" && body instanceof FormData;
+    const multipart = multipartBody && typeof FormData !== "undefined" && body instanceof FormData;
 
     const headers: Record<string, string> = {
       ...(baseHeaders ?? {

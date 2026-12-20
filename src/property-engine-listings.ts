@@ -7,10 +7,14 @@
 // outside PE's pattern, a list limit outside 1-100, an unknown status, a rowVersion that is not a whole number ≥ 1, no
 // photo) throws ListingInputError before any fetch. PE's answers: 400 RelloValidationError, 401 RelloAuthError, 403
 // RelloForbiddenError, 404 RelloNotFoundError ("not found or not yours": PE answers both the same, so no existence
-// leaks), 413 / 415 / 500 / 503 RelloError with `statusCode` and PE's body (`{ error, code, field?, retryable? }`), no
+// leaks), 413 / 415 / 500 / 503 RelloError with `statusCode` and PE's body (`{ error, code, field? }`; uploadPhoto's adds
+// `retryable?`: ListingPhotoUploadErrorResponse), no
 // HTTP answer RelloUnavailableError; 5xx and no answer are retried as the client's other calls are. The four 409s PE
 // sends are outcomes, never thrown: REQUEST_KEY_REUSED (create), ROW_VERSION_CONFLICT and REKEY_CONFLICT (update).
-// Any other 409, and a 2xx that is not the route's answer, throws RelloError as it came: never read as an outcome.
+// Any other 409 throws RelloError as it came: never read as an outcome. create and update check the outline of a 2xx
+// answer only (a listing with a string id and a number rowVersion, the route's flags, notApplied) and throw RelloError
+// when it is missing; the other calls return PE's 2xx body unchecked (a 204 is undefined). A ListingInputError is thrown
+// before anything is sent and carries no listingRequestKey.
 import { randomUUID } from "crypto";
 import { RelloError } from "./errors.js";
 import {
@@ -60,11 +64,13 @@ export function newListingRequestKey(): string {
 }
 
 /** How the listings client sends one request: the ServiceClient's transport (retry, circuit breaker, error classes).
- *  A 2xx answers its status and parsed body; anything else throws the transport's error. */
+ *  A 2xx answers its status and parsed body; anything else throws the transport's error. `multipart: true` sends a
+ *  FormData body as multipart (uploadPhoto only); every other body is JSON. */
 export type ListingsSend = (
   method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
+  options?: { multipart?: boolean },
 ) => Promise<{ status: number; body: unknown }>;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -188,7 +194,8 @@ export class PropertyEngineListings {
   }
 
   /** POST /api/listings/{id}/photos (multipart: `photo`, optional `roomLabel`). The same file again answers 200
-   *  `duplicate: true` with the first photo. */
+   *  `duplicate: true` with the first photo. A refusal throws the package's error class with PE's body, typed
+   *  `ListingPhotoUploadErrorResponse`: a 503 `PHOTO_STORE_FAILED` carries `retryable: true` (send the same file again). */
   async uploadPhoto(id: string, input: ListingPhotoUploadInput): Promise<ListingPhotoUploadResponse> {
     const path = `${this.listingPath(id)}/photos?${this.scopeQuery(input)}`;
     if (typeof Blob === "undefined" || !(input.photo instanceof Blob)) {
@@ -197,7 +204,7 @@ export class PropertyEngineListings {
     const form = new FormData();
     form.append("photo", input.photo, optionalText(input.fileName, "fileName") ?? "photo");
     if (input.roomLabel !== undefined && input.roomLabel !== null) form.append("roomLabel", input.roomLabel);
-    return (await this.send("POST", path, form)).body as ListingPhotoUploadResponse;
+    return (await this.send("POST", path, form, { multipart: true })).body as ListingPhotoUploadResponse;
   }
 
   /** PATCH /api/listings/{id}/photos/{photoId}: position, room label, or primary. Answers the listing's photo list. */

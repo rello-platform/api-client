@@ -1857,7 +1857,8 @@ var PropertyEngineListings = class {
     return answer.merged ? { outcome: "merged", listing, merged: true, notApplied } : { outcome: "updated", listing, merged: false, notApplied };
   }
   /** POST /api/listings/{id}/photos (multipart: `photo`, optional `roomLabel`). The same file again answers 200
-   *  `duplicate: true` with the first photo. */
+   *  `duplicate: true` with the first photo. A refusal throws the package's error class with PE's body, typed
+   *  `ListingPhotoUploadErrorResponse`: a 503 `PHOTO_STORE_FAILED` carries `retryable: true` (send the same file again). */
   async uploadPhoto(id, input) {
     const path = `${this.listingPath(id)}/photos?${this.scopeQuery(input)}`;
     if (typeof Blob === "undefined" || !(input.photo instanceof Blob)) {
@@ -1866,7 +1867,7 @@ var PropertyEngineListings = class {
     const form = new FormData();
     form.append("photo", input.photo, optionalText(input.fileName, "fileName") ?? "photo");
     if (input.roomLabel !== void 0 && input.roomLabel !== null) form.append("roomLabel", input.roomLabel);
-    return (await this.send("POST", path, form)).body;
+    return (await this.send("POST", path, form, { multipart: true })).body;
   }
   /** PATCH /api/listings/{id}/photos/{photoId}: position, room label, or primary. Answers the listing's photo list. */
   async updatePhoto(id, photoId, input) {
@@ -2239,7 +2240,7 @@ var ServiceClient = class {
    */
   get listings() {
     this.listingsClient ?? (this.listingsClient = new PropertyEngineListings(
-      (method, path, body) => this.send(method, path, body, void 0, getPropertyEngineHeaders(this.apiKey))
+      (method, path, body, options) => this.send(method, path, body, void 0, getPropertyEngineHeaders(this.apiKey), options?.multipart === true)
     ));
     return this.listingsClient;
   }
@@ -2348,12 +2349,14 @@ var ServiceClient = class {
   /**
    * One request: a 2xx answers its status and parsed body (undefined for 204); anything else throws the error class for
    * its status. `baseHeaders` replaces the default Content-Type and Authorization pair (the listings client passes
-   * getPropertyEngineHeaders). A FormData body is sent as multipart: no Content-Type of ours, fetch sets the boundary.
+   * getPropertyEngineHeaders). `multipart` (the listings photo upload only, never post/patch: PLATFORM AUDIT 464
+   * GD-8234) sends a FormData body as multipart, with no Content-Type of ours (fetch sets the boundary); without it every
+   * body is JSON.stringify'd with application/json, as main sent it.
    */
-  async send(method, path, body, tenantId, baseHeaders) {
+  async send(method, path, body, tenantId, baseHeaders, multipartBody = false) {
     const requestId = (0, import_crypto3.randomUUID)();
     const url = `${this.baseUrl}${path}`;
-    const multipart = typeof FormData !== "undefined" && body instanceof FormData;
+    const multipart = multipartBody && typeof FormData !== "undefined" && body instanceof FormData;
     const headers = {
       ...baseHeaders ?? {
         "Content-Type": "application/json",

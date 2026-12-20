@@ -120,6 +120,7 @@ export {
   type ListingPhotoListResponse,
   type ListingOwnerRemovedResponse,
   type ListingErrorResponse,
+  type ListingPhotoUploadErrorResponse,
   type ListingFactsInput,
   type ListingTenantScope,
   type ListingReadScope,

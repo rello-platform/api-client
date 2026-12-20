@@ -159,6 +159,13 @@ export interface ListingErrorResponse {
   field?: string;
 }
 
+// ─── The client's own (not in PE's types.ts) ──────────────────────────────────────────────────────────────────────
+
+/** uploadPhoto's refusal body. PE's photo route sends `retryable: true` with 503 PHOTO_STORE_FAILED
+ *  ([id]/photos/route.ts:80-83 at d20a77a6), which PE's `ListingErrorResponse` does not declare (PLATFORM AUDIT 464
+ *  GD-8235). When PE adds it there, refresh the pin and this becomes PE's own. */
+export type ListingPhotoUploadErrorResponse = ListingErrorResponse & { retryable?: boolean };
+
 // ─── Requests (the client's; keys = PE's whitelists in validate.ts at d20a77a6) ─────────────────────────────────────
 
 /** The listing facts an owner can type (PE `FACT_FIELDS`). */
