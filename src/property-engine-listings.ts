@@ -1,7 +1,7 @@
 // SL-4 (prompt 1515, KA 1494; spec _SPEC-SHARED-LISTING-IMPORT-261219.md §2.2, §3): the client for Property Engine's
-// live listings routes (PE main d20a77a6, PR #242), reached as `rello.service("property-engine").listings` (or
+// live listings routes (PE main 80479e39, PRs #242 and #243), reached as `rello.service("property-engine").listings` (or
 // `createServiceClient({ baseUrl: getPropertyEngineBaseUrl(), apiKey, appSlug }).listings` from an app holding its own
-// PE key). Not the import door (SL-2, not live).
+// PE key). `import` (SL-2's route) is Platform KA 5415.
 //
 // Errors: a request the client can already tell PE would refuse (no tenant, no agent where PE needs one, a requestKey
 // outside PE's pattern, a list limit outside 1-100, an unknown status, a rowVersion that is not a whole number ≥ 1, no
@@ -10,14 +10,15 @@
 // leaks), 413 / 415 / 500 / 503 RelloError with `statusCode` and PE's body (`{ error, code, field? }`; uploadPhoto's adds
 // `retryable?`: ListingPhotoUploadErrorResponse), no
 // HTTP answer RelloUnavailableError; 5xx and no answer are retried as the client's other calls are. The four 409s PE
-// sends are outcomes, never thrown: REQUEST_KEY_REUSED (create), ROW_VERSION_CONFLICT and REKEY_CONFLICT (update).
-// Any other 409 throws RelloError as it came: never read as an outcome. create and update check the outline of a 2xx
-// answer only (a listing with a string id and a number rowVersion, the route's flags, notApplied) and throw RelloError
-// when it is missing; the other calls return PE's 2xx body unchecked (a 204 is undefined). A ListingInputError is thrown
+// sends are outcomes, never thrown: REQUEST_KEY_REUSED (create, import), ROW_VERSION_CONFLICT and REKEY_CONFLICT (update).
+// Any other 409 throws RelloError as it came: never read as an outcome. create, update and import check the outline of a
+// 2xx answer only (a listing with a string id and a number rowVersion, the route's flags, notApplied; for import its id,
+// a state that fits the status, the two field lists, the listing or null) and throw RelloError when it is missing; the other calls return PE's 2xx body unchecked (a 204 is undefined). A ListingInputError is thrown
 // before anything is sent and carries no listingRequestKey.
 import { randomUUID } from "crypto";
 import { RelloError } from "./errors.js";
 import {
+  LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH,
   LISTING_LIST_MAX_LIMIT,
   LISTING_REQUEST_KEY_PATTERN,
   LISTING_STATUSES,
@@ -25,6 +26,10 @@ import {
   type ListingCreateOutcome,
   type ListingDetail,
   type ListingDetailResponse,
+  type ListingImportDoneState,
+  type ListingImportInput,
+  type ListingImportOutcome,
+  type ListingImportResult,
   type ListingListQuery,
   type ListingListResponse,
   type ListingOwnerRemovedResponse,
@@ -50,27 +55,28 @@ export class ListingInputError extends Error {
 }
 
 /**
- * Thrown by `listings.create` when PE gave no answer the client can read (no HTTP answer, a 5xx, a refusal): the
+ * Thrown by `listings.create` and `listings.import` when PE gave no answer the client can read (no HTTP answer, a 5xx, a refusal): the
  * transport's own error (RelloUnavailableError, RelloError, …) with the requestKey that was sent added as
- * `listingRequestKey`, so a retry can send the same key and never enter the listing twice.
+ * `listingRequestKey`, so a retry can send the same key and never enter the listing, or read the page, twice.
  */
 export interface ListingRequestKeyCarrier {
   listingRequestKey: string;
 }
 
-/** A fresh hand-entry key (a UUID: 36 of 0-9 a-f and "-", inside LISTING_REQUEST_KEY_PATTERN). */
+/** A fresh key for a hand entry or an import (a UUID: 36 of 0-9 a-f and "-", inside LISTING_REQUEST_KEY_PATTERN). */
 export function newListingRequestKey(): string {
   return randomUUID();
 }
 
 /** How the listings client sends one request: the ServiceClient's transport (retry, circuit breaker, error classes).
  *  A 2xx answers its status and parsed body; anything else throws the transport's error. `multipart: true` sends a
- *  FormData body as multipart (uploadPhoto only); every other body is JSON. */
+ *  FormData body as multipart (uploadPhoto only); every other body is JSON. `defaultTimeoutMs` replaces the client's 10 s
+ *  for this request (import only); a `timeoutMs` the client was given wins over both. */
 export type ListingsSend = (
   method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
-  options?: { multipart?: boolean },
+  options?: { multipart?: boolean; defaultTimeoutMs?: number },
 ) => Promise<{ status: number; body: unknown }>;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -99,7 +105,27 @@ function unexpected(status: number, path: string, body: unknown): RelloError {
   return new RelloError(`Property Engine answered ${path} with a body that is not the route's answer`, status, path, null, body);
 }
 
+/** PE may spend 10 s on the page and 5 s storing what it read; the client's usual 10 s would give up on a slow page that
+ *  PE then finishes. */
+const IMPORT_TIMEOUT_MS = 20_000;
+/** Every finished state PE declares: one it adds is a compile error here until it is listed. */
+const IMPORT_DONE_STATES: readonly unknown[] = Object.keys({
+  READ: true,
+  PARTIAL: true,
+  NOT_A_LISTING: true,
+  UNREADABLE: true,
+} satisfies Record<ListingImportDoneState, true>);
+
 const isListing = (v: unknown): v is ListingDetail => isObject(v) && typeof v.id === "string" && typeof v.rowVersion === "number";
+
+const isImportAnswer = (v: unknown): v is ListingImportResult =>
+  isObject(v) &&
+  isObject(v.import) &&
+  typeof v.import.id === "string" &&
+  (v.import.state === "READING" || IMPORT_DONE_STATES.includes(v.import.state)) &&
+  isStringList(v.import.fieldsRead) &&
+  (v.listing === null || isListing(v.listing)) &&
+  isStringList(v.missingFields);
 
 export class PropertyEngineListings {
   constructor(private readonly send: ListingsSend) {}
@@ -162,6 +188,39 @@ export class PropertyEngineListings {
     if (answer.replayed) return { outcome: "replayed", requestKey, listing, created, replayed: true, notApplied };
     if (created) return { outcome: "created", requestKey, listing, created: true, replayed: false, notApplied };
     return { outcome: "joined", requestKey, listing, created: false, replayed: false, notApplied };
+  }
+
+  /**
+   * POST /api/listings/import: PE reads the pasted page once and fills the agent's listing from it. `done` is a finished
+   * import, an unreadable page included; `reading` is not a result: send the same input again in a moment. Once the
+   * request was sent, a thrown error carries the key as `listingRequestKey`: sending the same input again is safe and
+   * answers with what PE stored. Waits up to 20 s, or the `timeoutMs` the client was given.
+   */
+  async import(input: ListingImportInput): Promise<ListingImportOutcome> {
+    requireText(input?.tenantId, "tenantId");
+    requireText(input.agentId, "agentId");
+    requireText(input.url, "url");
+    const requestKey = requireText(input.requestKey, "requestKey");
+    if (requestKey.trim().length > LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH) {
+      throw new ListingInputError("requestKey", `requestKey must be at most ${LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH} characters`);
+    }
+    const path = "/api/listings/import";
+    try {
+      const { status, body } = await this.send("POST", path, input, { defaultTimeoutMs: IMPORT_TIMEOUT_MS });
+      if (isImportAnswer(body)) {
+        const { import: imported, listing, missingFields } = body;
+        const { state } = imported;
+        if (status === 202 && state === "READING") return { outcome: "reading", requestKey, import: { ...imported, state }, listing, missingFields };
+        if (status === 200 && state !== "READING") return { outcome: "done", requestKey, import: { ...imported, state }, listing, missingFields };
+      }
+      throw unexpected(status, path, body);
+    } catch (err) {
+      if (err instanceof RelloError && err.statusCode === 409 && isObject(err.body) && err.body.code === "REQUEST_KEY_REUSED") {
+        return { outcome: "request_key_reused", requestKey, code: "REQUEST_KEY_REUSED", error: String(err.body.error ?? "") };
+      }
+      if (isObject(err)) Object.defineProperty(err, "listingRequestKey", { value: requestKey, enumerable: true });
+      throw err;
+    }
   }
 
   /** PATCH /api/listings/{id} with the `rowVersion` last read. A conflict is an outcome carrying the current listing. */

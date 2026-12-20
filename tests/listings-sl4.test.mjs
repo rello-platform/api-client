@@ -14,7 +14,7 @@ import {
 } from "../dist/index.js";
 
 // SL-4 (prompt 1515, KA 1494): `rello.service("property-engine").listings.*` for Property Engine's live listings
-// routes (PE main d20a77a6, PR #242). Fakes only: no call reaches PE or Rello. Hand entry always sends a requestKey;
+// routes (PE main 80479e39, PR #242). Fakes only: no call reaches PE or Rello. Hand entry always sends a requestKey;
 // a replay, a reused key and the two PATCH conflicts come back as outcomes the caller tells apart by `outcome`; every
 // other refusal is the package's own error class (404 = not found or not yours: PE answers both the same).
 

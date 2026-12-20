@@ -5,6 +5,8 @@
 // square feet 1-1,000,000; year built 1700 to next year; state a 2-letter code; ZIP 5 or 9 digits; text trimmed, at
 // most 200 characters (remarks 10,000), control characters removed.
 import { createHash } from "node:crypto";
+import { urlShapeProblem } from "@/lib/net/safe-public-url";
+import { askedPageAddress, keptPageAddress } from "./page-address";
 import { LISTING_STATUSES, type ListingStatus } from "./types";
 import { MAX_ID_LENGTH } from "./tenant";
 
@@ -98,8 +100,9 @@ function wholeNumber(value: unknown, field: string, min: number, max: number): P
   return { ok: true, value };
 }
 
-/** One fact's value. `null` clears an optional fact; the four address facts can't be cleared. */
-function parseFact(field: FactField, value: unknown, now: Date): Parsed<unknown> {
+/** One fact's value, typed by an agent or read from a page (SL-2: a page's value passes the same checks or is left out).
+ *  `null` clears an optional fact; the four address facts can't be cleared. */
+export function parseFact(field: FactField, value: unknown, now: Date): Parsed<unknown> {
   if (value === null) {
     if (REQUIRED_FACTS.includes(field)) return bad(field, `${field} is required`);
     return { ok: true, value: null };
@@ -402,4 +405,69 @@ export function parseLimit(value: string | null): Parsed<number> {
   const n = Number(value);
   if (n < 1 || n > 100) return bad("limit", "limit must be a whole number from 1 to 100");
   return { ok: true, value: n };
+}
+
+// ─── POST /api/listings/import (SL-2) ─────────────────────────────────────────────────────────────────────────────
+
+export const MAX_IMPORT_URL = 2_048;
+const IMPORT_FIELDS = new Set<string>(["tenantId", "agentId", "agentName", "url", "requestKey"]);
+
+export interface ImportListingInput {
+  tenantId: unknown;
+  agentId: string;
+  /** The agent's own name as the calling app knows it: compared with the page's agent, never stored. Null = not sent. */
+  agentName: string | null;
+  requestKey: string;
+  /** What the site is asked for: https, lower-case host, no fragment, no tracking parameters. Never stored or logged: it
+   *  may name a person. */
+  askUrl: URL;
+  /** The page's address as it is stored and hashed: `askUrl` without any contact detail (page-address.ts). */
+  url: URL;
+}
+
+export function parseImportListing(body: unknown): Parsed<ImportListingInput> {
+  const o = asObject(body);
+  if (!o.ok) return o;
+  const obj = o.value;
+  const unknown = unknownField(obj, IMPORT_FIELDS);
+  if (unknown) return unknown;
+
+  const agentId = parseId(obj.agentId, "agentId", true);
+  if (!agentId.ok) return agentId;
+  const requestKey = parseId(obj.requestKey, "requestKey", true);
+  if (!requestKey.ok) return requestKey;
+  let agentName: string | null = null;
+  if (obj.agentName !== undefined && obj.agentName !== null) {
+    const t = cleanText(obj.agentName, "agentName", MAX_TEXT);
+    if (!t.ok) return t;
+    agentName = t.value === "" ? null : t.value;
+  }
+  const url = parseListingUrl(obj.url);
+  if (!url.ok) return url;
+  return {
+    ok: true,
+    value: { tenantId: obj.tenantId, agentId: agentId.value as string, agentName, requestKey: requestKey.value as string, askUrl: url.value, url: keptPageAddress(url.value) },
+  };
+}
+
+function parseListingUrl(value: unknown): Parsed<URL> {
+  if (value === undefined || value === null) return bad("url", "url is required");
+  if (typeof value !== "string") return bad("url", "url must be a string");
+  const text = value.trim();
+  if (text === "") return bad("url", "url is required");
+  if (text.length > MAX_IMPORT_URL) return bad("url", `url must be at most ${MAX_IMPORT_URL} characters`);
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return bad("url", "url must be a full web address, starting with https://");
+  }
+  const problem = urlShapeProblem(url);
+  if (problem === "not-https") return bad("url", "url must start with https://");
+  if (problem === "credentials") return bad("url", "url must not contain a user name or password");
+  if (problem === "port") return bad("url", "url must not name a port");
+  url = askedPageAddress(url);
+  // Escaping can lengthen it; the stored and fetched form keeps the limit too.
+  if (url.href.length > MAX_IMPORT_URL) return bad("url", `url must be at most ${MAX_IMPORT_URL} characters`);
+  return { ok: true, value: url };
 }

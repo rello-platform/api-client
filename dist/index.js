@@ -1453,6 +1453,8 @@ var LISTING_FACT_FIELDS = [
 var LISTING_CREATE_FIELDS = ["tenantId", "agentId", "requestKey", "mlsNumber", "status", ...LISTING_FACT_FIELDS];
 var LISTING_PATCH_FIELDS = ["tenantId", "agentId", "rowVersion", "mlsNumber", "status", ...LISTING_FACT_FIELDS];
 var LISTING_PHOTO_PATCH_FIELDS = ["tenantId", "agentId", "position", "roomLabel", "isPrimary"];
+var LISTING_IMPORT_FIELDS = ["tenantId", "agentId", "url", "requestKey", "agentName"];
+var LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH = 128;
 var LISTING_REQUEST_KEY_PATTERN = /^[A-Za-z0-9_-]{8,100}$/;
 var LISTING_LIST_MAX_LIMIT = 100;
 
@@ -1487,7 +1489,15 @@ function query(params) {
 function unexpected(status, path, body) {
   return new RelloError(`Property Engine answered ${path} with a body that is not the route's answer`, status, path, null, body);
 }
+var IMPORT_TIMEOUT_MS = 2e4;
+var IMPORT_DONE_STATES = Object.keys({
+  READ: true,
+  PARTIAL: true,
+  NOT_A_LISTING: true,
+  UNREADABLE: true
+});
 var isListing = (v) => isObject(v) && typeof v.id === "string" && typeof v.rowVersion === "number";
+var isImportAnswer = (v) => isObject(v) && isObject(v.import) && typeof v.import.id === "string" && (v.import.state === "READING" || IMPORT_DONE_STATES.includes(v.import.state)) && isStringList(v.import.fieldsRead) && (v.listing === null || isListing(v.listing)) && isStringList(v.missingFields);
 var PropertyEngineListings = class {
   constructor(send) {
     this.send = send;
@@ -1548,6 +1558,38 @@ var PropertyEngineListings = class {
     if (answer.replayed) return { outcome: "replayed", requestKey, listing, created, replayed: true, notApplied };
     if (created) return { outcome: "created", requestKey, listing, created: true, replayed: false, notApplied };
     return { outcome: "joined", requestKey, listing, created: false, replayed: false, notApplied };
+  }
+  /**
+   * POST /api/listings/import: PE reads the pasted page once and fills the agent's listing from it. `done` is a finished
+   * import, an unreadable page included; `reading` is not a result: send the same input again in a moment. Once the
+   * request was sent, a thrown error carries the key as `listingRequestKey`: sending the same input again is safe and
+   * answers with what PE stored. Waits up to 20 s, or the `timeoutMs` the client was given.
+   */
+  async import(input) {
+    requireText(input?.tenantId, "tenantId");
+    requireText(input.agentId, "agentId");
+    requireText(input.url, "url");
+    const requestKey = requireText(input.requestKey, "requestKey");
+    if (requestKey.trim().length > LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH) {
+      throw new ListingInputError("requestKey", `requestKey must be at most ${LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH} characters`);
+    }
+    const path = "/api/listings/import";
+    try {
+      const { status, body } = await this.send("POST", path, input, { defaultTimeoutMs: IMPORT_TIMEOUT_MS });
+      if (isImportAnswer(body)) {
+        const { import: imported, listing, missingFields } = body;
+        const { state } = imported;
+        if (status === 202 && state === "READING") return { outcome: "reading", requestKey, import: { ...imported, state }, listing, missingFields };
+        if (status === 200 && state !== "READING") return { outcome: "done", requestKey, import: { ...imported, state }, listing, missingFields };
+      }
+      throw unexpected(status, path, body);
+    } catch (err) {
+      if (err instanceof RelloError && err.statusCode === 409 && isObject(err.body) && err.body.code === "REQUEST_KEY_REUSED") {
+        return { outcome: "request_key_reused", requestKey, code: "REQUEST_KEY_REUSED", error: String(err.body.error ?? "") };
+      }
+      if (isObject(err)) Object.defineProperty(err, "listingRequestKey", { value: requestKey, enumerable: true });
+      throw err;
+    }
   }
   /** PATCH /api/listings/{id} with the `rowVersion` last read. A conflict is an outcome carrying the current listing. */
   async update(id, input) {
@@ -1929,12 +1971,13 @@ function assertFarmAreaAnswer(value, path, listField) {
 }
 
 // src/service-client.ts
+var DEFAULT_TIMEOUT_MS = 1e4;
 var ServiceClient = class {
   constructor(config) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
     this.apiKey = config.apiKey;
     this.appSlug = config.appSlug;
-    this.timeoutMs = config.timeoutMs ?? 1e4;
+    this.timeoutMs = config.timeoutMs;
     this.retryAttempts = config.retryAttempts ?? 3;
     this.circuitBreaker = new CircuitBreaker();
   }
@@ -1953,13 +1996,13 @@ var ServiceClient = class {
   /**
    * SL-4 — Property Engine's listings routes (bind this client to PE: `rello.service("property-engine")`, or
    * `createServiceClient({ baseUrl: getPropertyEngineBaseUrl(), apiKey, appSlug })`): `list`, `get`, `create`,
-   * `update`, `uploadPhoto`, `updatePhoto`, `removeFromMyList`. Sent with `getPropertyEngineHeaders(apiKey)` through
-   * this client's retry, circuit breaker and error classes. See src/property-engine-listings.ts for the outcomes and
+   * `import`, `update`, `uploadPhoto`, `updatePhoto`, `removeFromMyList`. Sent with
+   * `getPropertyEngineHeaders(apiKey)` through this client's retry, circuit breaker and error classes. See src/property-engine-listings.ts for the outcomes and
    * errors. Other targets will 404.
    */
   get listings() {
     this.listingsClient ?? (this.listingsClient = new PropertyEngineListings(
-      (method, path, body, options) => this.send(method, path, body, void 0, getPropertyEngineHeaders(this.apiKey), options?.multipart === true)
+      (method, path, body, options) => this.send(method, path, body, void 0, getPropertyEngineHeaders(this.apiKey), options?.multipart === true, options?.defaultTimeoutMs)
     ));
     return this.listingsClient;
   }
@@ -2072,7 +2115,7 @@ var ServiceClient = class {
    * GD-8234) sends a FormData body as multipart, with no Content-Type of ours (fetch sets the boundary); without it every
    * body is JSON.stringify'd with application/json, as main sent it.
    */
-  async send(method, path, body, tenantId, baseHeaders, multipartBody = false) {
+  async send(method, path, body, tenantId, baseHeaders, multipartBody = false, defaultTimeoutMs = DEFAULT_TIMEOUT_MS) {
     const requestId = randomUUID3();
     const url = `${this.baseUrl}${path}`;
     const multipart = multipartBody && typeof FormData !== "undefined" && body instanceof FormData;
@@ -2091,7 +2134,7 @@ var ServiceClient = class {
     const fetchOptions = {
       method,
       headers,
-      signal: AbortSignal.timeout(this.timeoutMs)
+      signal: AbortSignal.timeout(this.timeoutMs ?? defaultTimeoutMs)
     };
     if (body !== void 0) {
       fetchOptions.body = multipart ? body : JSON.stringify(body);
@@ -4385,6 +4428,8 @@ export {
   FarmAreaLimitError,
   LISTING_CREATE_FIELDS,
   LISTING_FACT_FIELDS,
+  LISTING_IMPORT_FIELDS,
+  LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH,
   LISTING_LIST_MAX_LIMIT,
   LISTING_PATCH_FIELDS,
   LISTING_PHOTO_PATCH_FIELDS,

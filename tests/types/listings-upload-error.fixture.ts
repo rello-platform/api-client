@@ -1,7 +1,7 @@
 // Type fixture for tests/listings-pe-types-sl4.test.mjs (PLATFORM AUDIT 464 GD-8235). Compiled against the BUILT
 // dist/index.d.ts. PE's photo route sends `retryable: true` with 503 PHOTO_STORE_FAILED; PE's ListingErrorResponse (the
 // pinned copy, verbatim) has no such field, so the client's upload error type adds it, optional, and nothing else.
-import type * as PE from "../fixtures/pe-d20a77a6/listings-types.js";
+import type * as PE from "../fixtures/pe-80479e39/listings-types.js";
 import type * as C from "../../dist/index.js";
 import { RelloError } from "../../dist/index.js";
 

@@ -35,6 +35,9 @@ import {
   type FarmAreaSummaryResponse,
 } from "./property-engine-farm-areas.js";
 
+/** A request's timeout when the client was given none. */
+const DEFAULT_TIMEOUT_MS = 10_000;
+
 export interface ServiceClientConfig {
   /** Base URL of the target service (e.g., process.env.NEWSLETTER_STUDIO_URL). */
   baseUrl: string;
@@ -42,7 +45,7 @@ export interface ServiceClientConfig {
   apiKey: string;
   /** This app's slug, sent as X-App-Slug. */
   appSlug: string;
-  /** Request timeout in milliseconds. Default: 10000. */
+  /** Request timeout in milliseconds, for every call. Default: 10000 (`listings.import`: 20000). */
   timeoutMs?: number;
   /** Number of retry attempts. Default: 3. */
   retryAttempts?: number;
@@ -57,7 +60,7 @@ export class ServiceClient {
   private readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly appSlug: string;
-  private readonly timeoutMs: number;
+  private readonly timeoutMs: number | undefined;
   private readonly retryAttempts: number;
   private readonly circuitBreaker: CircuitBreaker;
   private listingsClient: PropertyEngineListings | undefined;
@@ -66,7 +69,7 @@ export class ServiceClient {
     this.baseUrl = config.baseUrl.replace(/\/+$/, "");
     this.apiKey = config.apiKey;
     this.appSlug = config.appSlug;
-    this.timeoutMs = config.timeoutMs ?? 10_000;
+    this.timeoutMs = config.timeoutMs;
     this.retryAttempts = config.retryAttempts ?? 3;
     this.circuitBreaker = new CircuitBreaker();
   }
@@ -104,13 +107,13 @@ export class ServiceClient {
   /**
    * SL-4 — Property Engine's listings routes (bind this client to PE: `rello.service("property-engine")`, or
    * `createServiceClient({ baseUrl: getPropertyEngineBaseUrl(), apiKey, appSlug })`): `list`, `get`, `create`,
-   * `update`, `uploadPhoto`, `updatePhoto`, `removeFromMyList`. Sent with `getPropertyEngineHeaders(apiKey)` through
-   * this client's retry, circuit breaker and error classes. See src/property-engine-listings.ts for the outcomes and
+   * `import`, `update`, `uploadPhoto`, `updatePhoto`, `removeFromMyList`. Sent with
+   * `getPropertyEngineHeaders(apiKey)` through this client's retry, circuit breaker and error classes. See src/property-engine-listings.ts for the outcomes and
    * errors. Other targets will 404.
    */
   get listings(): PropertyEngineListings {
     this.listingsClient ??= new PropertyEngineListings((method, path, body, options) =>
-      this.send(method, path, body, undefined, getPropertyEngineHeaders(this.apiKey), options?.multipart === true),
+      this.send(method, path, body, undefined, getPropertyEngineHeaders(this.apiKey), options?.multipart === true, options?.defaultTimeoutMs),
     );
     return this.listingsClient;
   }
@@ -248,7 +251,8 @@ export class ServiceClient {
     body: unknown,
     tenantId?: string,
     baseHeaders?: Record<string, string>,
-    multipartBody = false
+    multipartBody = false,
+    defaultTimeoutMs = DEFAULT_TIMEOUT_MS
   ): Promise<{ status: number; body: unknown }> {
     const requestId = randomUUID();
     const url = `${this.baseUrl}${path}`;
@@ -271,7 +275,7 @@ export class ServiceClient {
     const fetchOptions: RequestInit = {
       method,
       headers,
-      signal: AbortSignal.timeout(this.timeoutMs),
+      signal: AbortSignal.timeout(this.timeoutMs ?? defaultTimeoutMs),
     };
 
     if (body !== undefined) {

@@ -1,9 +1,9 @@
 // Type fixture for tests/listings-pe-types-sl4.test.mjs (SL-4, prompt 1515). Compiled with the TypeScript API against
 // the BUILT dist/index.d.ts, as a consumer sees it. Every listing type the package exports must be EXACTLY Property
-// Engine's own (tests/fixtures/pe-d20a77a6/listings-types.ts, a verbatim copy of PE src/lib/listings/types.ts at
-// d20a77a6, sha256 in tests/fixtures/pe-d20a77a6/SOURCE.json): a field renamed, added, dropped, made optional or
+// Engine's own (tests/fixtures/pe-80479e39/listings-types.ts, a verbatim copy of PE src/lib/listings/types.ts at
+// 80479e39, sha256 in tests/fixtures/pe-80479e39/SOURCE.json): a field renamed, added, dropped, made optional or
 // given another type on either side is a compile error on that type's line.
-import type * as PE from "../fixtures/pe-d20a77a6/listings-types.js";
+import type * as PE from "../fixtures/pe-80479e39/listings-types.js";
 import type * as C from "../../dist/index.js";
 
 /** True only when A and B are the same type (each assignable to the other is not enough: optional vs required). */
@@ -36,6 +36,7 @@ export const errorResponse: Same<PE.ListingErrorResponse, C.ListingErrorResponse
 export const createKeys: Same<keyof C.ListingCreateInput, (typeof C.LISTING_CREATE_FIELDS)[number]> = true;
 export const updateKeys: Same<keyof C.ListingUpdateInput, (typeof C.LISTING_PATCH_FIELDS)[number]> = true;
 export const photoPatchKeys: Same<keyof C.ListingPhotoPatchInput, (typeof C.LISTING_PHOTO_PATCH_FIELDS)[number]> = true;
+export const importKeys: Same<keyof C.ListingImportInput, (typeof C.LISTING_IMPORT_FIELDS)[number]> = true;
 export const factKeys: Same<keyof C.ListingFactsInput, (typeof C.LISTING_FACT_FIELDS)[number]> = true;
 
 // Every outcome a caller can be handed is told apart by `outcome`, and a switch over it can be exhaustive.

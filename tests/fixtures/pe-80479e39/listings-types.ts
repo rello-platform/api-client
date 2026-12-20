@@ -64,7 +64,12 @@ export interface ListingDetail extends ListingSummary {
   suggestedMatch: { listingKey: string } | null;
 }
 
-/** SL-2's import answer; declared here so the one types file is complete. */
+/**
+ * POST /api/listings/import (SL-2). 202 while `state` is READING, else 200.
+ * `fieldsRead`: the listing facts the page gave, names only. `missingFields`: what the agent still types or confirms
+ * (always `status`: the reader doesn't take it from a page). `reason` is for the agent. An address part the page didn't
+ * give is "" on `listing` and named in `missingFields`.
+ */
 export interface ListingImportResult {
   import: {
     id: string;

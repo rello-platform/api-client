@@ -83,9 +83,9 @@ export {
   type FarmAreaHomesRequest,
 } from "./property-engine-farm-areas.js";
 
-// Property Engine listings routes (SL-4): `ServiceClient.listings` (list, get, create, update, uploadPhoto, updatePhoto,
-// removeFromMyList); PE's own response types (PE src/lib/listings/types.ts at d20a77a6), the request shapes (keys =
-// PE's whitelists), the outcomes and the input error.
+// Property Engine listings routes (SL-4; import: Platform KA 5415): `ServiceClient.listings` (list, get, create, import,
+// update, uploadPhoto, updatePhoto, removeFromMyList); PE's own response types (PE src/lib/listings/types.ts at
+// 80479e39), the request shapes (keys = PE's whitelists), the outcomes and the input error.
 export {
   PropertyEngineListings,
   ListingInputError,
@@ -99,6 +99,8 @@ export {
   LISTING_CREATE_FIELDS,
   LISTING_PATCH_FIELDS,
   LISTING_PHOTO_PATCH_FIELDS,
+  LISTING_IMPORT_FIELDS,
+  LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH,
   LISTING_REQUEST_KEY_PATTERN,
   LISTING_LIST_MAX_LIMIT,
   type ListingStatus,
@@ -126,11 +128,14 @@ export {
   type ListingReadScope,
   type ListingListQuery,
   type ListingCreateInput,
+  type ListingImportInput,
   type ListingUpdateInput,
   type ListingPhotoUploadInput,
   type ListingPhotoPatchInput,
   type ListingOwnerScope,
   type ListingCreateOutcome,
+  type ListingImportDoneState,
+  type ListingImportOutcome,
   type ListingUpdateOutcome,
 } from "./types/property-engine-listings.js";
 
