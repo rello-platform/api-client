@@ -1,0 +1,20 @@
+{
+  "repo": "kellydavidsansom/Property-Engine",
+  "commit": "d20a77a64dbac952aab5658d7fbb52027e8de7b2",
+  "pr": 242,
+  "files": [
+    {
+      "path": "src/lib/listings/types.ts",
+      "copiedTo": "tests/fixtures/pe-d20a77a6/listings-types.ts",
+      "sha256": "22cba6fc394cb5d9f2bb2102e8fa87748ff0cc8ff6716f64a573287c822b554b",
+      "pins": "every response type and LISTING_STATUSES (type-level equality, tests/types/listings-pe-parity.fixture.ts)"
+    },
+    {
+      "path": "src/lib/listings/validate.ts",
+      "copiedTo": "tests/fixtures/pe-d20a77a6/listings-validate.ts",
+      "sha256": "415dc5a1e3cc85b11d273816a5661de6afaecd56a0d5a50c630ec78603dffeef",
+      "pins": "the request whitelists (FACT_FIELDS, CREATE_FIELDS, PATCH_FIELDS, PHOTO_PATCH_FIELDS), REQUEST_KEY_RE, the list limit"
+    }
+  ],
+  "refresh": "git -C <Property-Engine clone> show <commit>:<path> > <copiedTo> for each file; set commit and each sha256 here; npm test then names every type, field list or pattern that no longer matches PE"
+}

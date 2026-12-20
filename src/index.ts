@@ -83,6 +83,57 @@ export {
   type FarmAreaHomesRequest,
 } from "./property-engine-farm-areas.js";
 
+// Property Engine listings routes (SL-4): `ServiceClient.listings` (list, get, create, update, uploadPhoto, updatePhoto,
+// removeFromMyList); PE's own response types (PE src/lib/listings/types.ts at d20a77a6), the request shapes (keys =
+// PE's whitelists), the outcomes and the input error.
+export {
+  PropertyEngineListings,
+  ListingInputError,
+  newListingRequestKey,
+  type ListingRequestKeyCarrier,
+  type ListingsSend,
+} from "./property-engine-listings.js";
+export {
+  LISTING_STATUSES,
+  LISTING_FACT_FIELDS,
+  LISTING_CREATE_FIELDS,
+  LISTING_PATCH_FIELDS,
+  LISTING_PHOTO_PATCH_FIELDS,
+  LISTING_REQUEST_KEY_PATTERN,
+  LISTING_LIST_MAX_LIMIT,
+  type ListingStatus,
+  type ListingFactSource,
+  type ListingOwnerVia,
+  type ListingPageAgentMatch,
+  type ListingPhotoState,
+  type ListingSummary,
+  type ListingPhotoView,
+  type ListingDetail,
+  type ListingImportResult,
+  type ListingStatusEventPayload,
+  type ListingListResponse,
+  type ListingDetailResponse,
+  type ListingCreateResponse,
+  type ListingPatchResponse,
+  type ListingConflictResponse,
+  type ListingPhotoUploadResponse,
+  type ListingPhotoListResponse,
+  type ListingOwnerRemovedResponse,
+  type ListingErrorResponse,
+  type ListingPhotoUploadErrorResponse,
+  type ListingFactsInput,
+  type ListingTenantScope,
+  type ListingReadScope,
+  type ListingListQuery,
+  type ListingCreateInput,
+  type ListingUpdateInput,
+  type ListingPhotoUploadInput,
+  type ListingPhotoPatchInput,
+  type ListingOwnerScope,
+  type ListingCreateOutcome,
+  type ListingUpdateOutcome,
+} from "./types/property-engine-listings.js";
+
 // Platform key validation (Phase B: receiving app authenticates callers via Rello)
 export {
   createPlatformKeyValidator,
