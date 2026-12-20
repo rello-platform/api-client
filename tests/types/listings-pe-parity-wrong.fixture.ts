@@ -1,5 +1,5 @@
 // The checker in listings-pe-parity.fixture.ts is not vacuous: each near miss below is refused on its own line.
-import type * as PE from "../fixtures/pe-d20a77a6/listings-types.js";
+import type * as PE from "../fixtures/pe-80479e39/listings-types.js";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Same<A, B> = Equal<A, B> extends true ? true : never;

@@ -6,6 +6,19 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.66.0 — unreleased
+
+### Added — `listings.import`: an agent's listing filled from a pasted link (SL-2's route, Platform KA 5415)
+
+Additive: no export, type or method is removed, retyped or made required. For Property Engine's `POST /api/listings/import` (PE main 80479e39, PR #243; the key needs `listings:write`). Built on v2.65.0.
+
+- `ServiceClient.listings.import({ tenantId, agentId, url, requestKey, agentName? })` answers a `ListingImportOutcome`, told apart by `outcome`: `done` (200: `import.state` is READ, PARTIAL, NOT_A_LISTING or UNREADABLE, with `import.reason`, the `listing` or null, and `missingFields`), `reading` (202: PE is still reading the page; send the same input with the same key again) and `request_key_reused` (409). None of the three is thrown.
+- `requestKey` is required, unlike a hand entry's: make it with `newListingRequestKey()` before the call and keep it. PE takes any text of 1 to 128 characters here (`LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH`).
+- Everything else throws as the other listings methods do, with PE's body (`{ error, code, field? }`): 400 `RelloValidationError`, 401 `RelloAuthError`, 403 `RelloForbiddenError`, any other 409 and 5xx `RelloError`, no answer `RelloUnavailableError`. Each carries the key as `listingRequestKey`. A 2xx whose body isn't the route's answer, or whose state doesn't fit its status, throws `RelloError`. No tenant, agent, url or requestKey, or a key over 128 characters, is a `ListingInputError` before anything is sent.
+- The call waits 20 seconds where every other call waits 10: PE may spend 10 on the page and 5 storing what it read. A `timeoutMs` given to the client still applies to every call.
+- New exports: `ListingImportInput`, `ListingImportOutcome`, `ListingImportDoneState`, `LISTING_IMPORT_FIELDS`, `LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH`. `ListingImportResult` is unchanged since v2.64.0. `ListingsSend`'s options take an optional `defaultTimeoutMs`.
+- The pinned copy of PE's files moves to 80479e39 (tests/fixtures/pe-80479e39/: `types.ts`, `validate.ts`, and `tenant.ts` for the key's longest length). No listing type changed between the two commits.
+
 ## v2.65.0 — unreleased
 
 Built on v2.64.0. There is no v2.63.0: this work carried that number until v2.64.0 was published first.

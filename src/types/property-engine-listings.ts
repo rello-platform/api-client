@@ -1,8 +1,8 @@
 // SL-4 (prompt 1515, KA 1494; spec _SPEC-SHARED-LISTING-IMPORT-261219.md §3.3): Property Engine's listing types,
-// exactly as PE declares them in src/lib/listings/types.ts at d20a77a6 (PR #242), the ONE place they live. Readers
+// exactly as PE declares them in src/lib/listings/types.ts at 80479e39 (PR #243), the ONE place they live. Readers
 // (Rello, Newsletter Studio, Open House Hub, Home Scout) import them from here, never a copy of their own.
 //
-// tests/listings-pe-types-sl4.test.mjs holds a verbatim copy of PE's file (tests/fixtures/pe-d20a77a6/, sha256 in
+// tests/listings-pe-types-sl4.test.mjs holds a verbatim copy of PE's file (tests/fixtures/pe-80479e39/, sha256 in
 // SOURCE.json) and fails, naming the type, when any type below is not exactly PE's. To follow a PE change, copy PE's
 // new file there and update SOURCE.json, then make these match.
 //
@@ -70,7 +70,12 @@ export interface ListingDetail extends ListingSummary {
   suggestedMatch: { listingKey: string } | null;
 }
 
-/** SL-2's import answer (the import door is not live yet and has no client method); PE declares it in the same file. */
+/**
+ * POST /api/listings/import (SL-2). 202 while `state` is READING, else 200.
+ * `fieldsRead`: the listing facts the page gave, names only. `missingFields`: what the agent still types or confirms
+ * (always `status`: the reader doesn't take it from a page). `reason` is for the agent. An address part the page didn't
+ * give is "" on `listing` and named in `missingFields`.
+ */
 export interface ListingImportResult {
   import: {
     id: string;
@@ -162,11 +167,11 @@ export interface ListingErrorResponse {
 // ─── The client's own (not in PE's types.ts) ──────────────────────────────────────────────────────────────────────
 
 /** uploadPhoto's refusal body. PE's photo route sends `retryable: true` with 503 PHOTO_STORE_FAILED
- *  ([id]/photos/route.ts:80-83 at d20a77a6), which PE's `ListingErrorResponse` does not declare (PLATFORM AUDIT 464
+ *  ([id]/photos/route.ts:80-83 at 80479e39), which PE's `ListingErrorResponse` does not declare (PLATFORM AUDIT 464
  *  GD-8235). When PE adds it there, refresh the pin and this becomes PE's own. */
 export type ListingPhotoUploadErrorResponse = ListingErrorResponse & { retryable?: boolean };
 
-// ─── Requests (the client's; keys = PE's whitelists in validate.ts at d20a77a6) ─────────────────────────────────────
+// ─── Requests (the client's; keys = PE's whitelists in validate.ts at 80479e39) ─────────────────────────────────────
 
 /** The listing facts an owner can type (PE `FACT_FIELDS`). */
 export const LISTING_FACT_FIELDS = [
@@ -192,6 +197,11 @@ export const LISTING_CREATE_FIELDS = ["tenantId", "agentId", "requestKey", "mlsN
 export const LISTING_PATCH_FIELDS = ["tenantId", "agentId", "rowVersion", "mlsNumber", "status", ...LISTING_FACT_FIELDS] as const;
 /** PATCH /api/listings/{id}/photos/{photoId} body keys (PE `PHOTO_PATCH_FIELDS`). */
 export const LISTING_PHOTO_PATCH_FIELDS = ["tenantId", "agentId", "position", "roomLabel", "isPrimary"] as const;
+/** POST /api/listings/import body keys (PE `IMPORT_FIELDS`). */
+export const LISTING_IMPORT_FIELDS = ["tenantId", "agentId", "url", "requestKey", "agentName"] as const;
+/** An import's request key: any text of 1 to 128 characters (PE `MAX_ID_LENGTH`). A hand entry's is narrower: the pattern
+ *  below. `newListingRequestKey()` fits both. */
+export const LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH = 128;
 /** A hand entry's request key: 8 to 100 of A-Z a-z 0-9 _ - (PE `REQUEST_KEY_RE`). */
 export const LISTING_REQUEST_KEY_PATTERN = /^[A-Za-z0-9_-]{8,100}$/;
 /** GET /api/listings `limit`: 1 to 100 (PE `parseLimit`; 50 when absent). */
@@ -258,6 +268,22 @@ export interface ListingCreateInput
   zipCode: string;
 }
 
+/** POST /api/listings/import: one public page, read once, fills the agent's listing. */
+export interface ListingImportInput {
+  tenantId: string;
+  /** The agent the listing is imported for. */
+  agentId: string;
+  /** The page's full address as the agent pasted it: https, at most 2,048 characters, no user name, password or port. PE
+   *  answers anything else with 400 (`RelloValidationError`, `body.field` "url", words the agent can be shown). */
+  url: string;
+  /** This one paste's key (`newListingRequestKey()`), kept by the caller before the call: the same key again answers with
+   *  what that paste gave and never reads the page twice. Another page needs a new key. */
+  requestKey: string;
+  /** The agent's own name, at most 200 characters. PE compares it with the agent the page names (the owner's
+   *  `pageAgentMatch` on the listing) and never stores it. Not sent = UNKNOWN. */
+  agentName?: string | null;
+}
+
 /** PATCH /api/listings/{id}: `rowVersion` as last read, plus what to change (at least one fact, `status` or `mlsNumber`). */
 export interface ListingUpdateInput extends ListingFactsInput {
   tenantId: string;
@@ -306,6 +332,31 @@ export type ListingCreateOutcome =
   | { outcome: "created"; requestKey: string; listing: ListingDetail; created: true; replayed: false; notApplied: string[] }
   | { outcome: "joined"; requestKey: string; listing: ListingDetail; created: false; replayed: false; notApplied: string[] }
   | { outcome: "replayed"; requestKey: string; listing: ListingDetail; created: boolean; replayed: true; notApplied: string[] }
+  | { outcome: "request_key_reused"; requestKey: string; code: "REQUEST_KEY_REUSED"; error: string };
+
+/** The four states of a finished import (200). */
+export type ListingImportDoneState = Exclude<ListingImportResult["import"]["state"], "READING">;
+
+/**
+ * What `listings.import` answers. Every branch carries the `requestKey` that was sent.
+ *  - `done`: the import is finished (200). `import.state` says how: READ or PARTIAL (the listing was written; `listing` is
+ *    null only when the agent has since taken it off their list), NOT_A_LISTING or UNREADABLE (nothing was written,
+ *    `listing` is null, and `import.reason` says why in words for the agent). In all four, show the form with
+ *    `missingFields` marked.
+ *  - `reading`: PE is reading the page now, for this request or another paste of it by this agent (202). Not a result:
+ *    send the same input with the same `requestKey` again in a moment.
+ *  - `request_key_reused`: this key belongs to another paste (409 REQUEST_KEY_REUSED). Nothing was read: send this one
+ *    with a new key.
+ */
+export type ListingImportOutcome =
+  | ({ outcome: "done"; requestKey: string; import: ListingImportResult["import"] & { state: ListingImportDoneState } } & Pick<
+      ListingImportResult,
+      "listing" | "missingFields"
+    >)
+  | ({ outcome: "reading"; requestKey: string; import: ListingImportResult["import"] & { state: "READING" } } & Pick<
+      ListingImportResult,
+      "listing" | "missingFields"
+    >)
   | { outcome: "request_key_reused"; requestKey: string; code: "REQUEST_KEY_REUSED"; error: string };
 
 /**

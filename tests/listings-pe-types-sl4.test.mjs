@@ -12,15 +12,17 @@ import {
   LISTING_PHOTO_PATCH_FIELDS,
   LISTING_REQUEST_KEY_PATTERN,
   LISTING_LIST_MAX_LIMIT,
+  LISTING_IMPORT_FIELDS,
+  LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH,
 } from "../dist/index.js";
 
 // SL-4 (prompt 1515, KA 1494): the listing types the package exports are Property Engine's own, never invented. PE's
-// types.ts and validate.ts at d20a77a6 (PR #242) are copied verbatim into tests/fixtures/pe-d20a77a6/ with their sha256
+// types.ts, validate.ts and tenant.ts at 80479e39 (PR #243) are copied verbatim into tests/fixtures/pe-80479e39/ with their sha256
 // in SOURCE.json. To follow a PE change, copy the new files there and update SOURCE.json: these tests then name every
 // type, field list or pattern that no longer matches.
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const source = JSON.parse(readFileSync(here("./fixtures/pe-d20a77a6/SOURCE.json"), "utf8"));
+const source = JSON.parse(readFileSync(here("./fixtures/pe-80479e39/SOURCE.json"), "utf8"));
 const peFile = (path) => readFileSync(here(`../${source.files.find((f) => f.path === path).copiedTo}`), "utf8");
 
 function diagnosticsOf(fixtureName) {
@@ -53,7 +55,7 @@ function peList(text, name) {
 }
 
 test("the PE copies are the files at the pinned commit, byte for byte (sha256 in SOURCE.json)", () => {
-  assert.equal(source.commit, "d20a77a64dbac952aab5658d7fbb52027e8de7b2");
+  assert.equal(source.commit, "80479e39bcddb5dd0c1124948d98fd31b125e221");
   for (const f of source.files) {
     const got = createHash("sha256").update(readFileSync(here(`../${f.copiedTo}`))).digest("hex");
     assert.equal(got, f.sha256, `${f.copiedTo} is not PE's ${f.path} at ${source.commit}`);
@@ -68,6 +70,18 @@ test("type: the equality check refuses a renamed field, an optional one, a widen
   const d = diagnosticsOf("listings-pe-parity-wrong.fixture.ts");
   const lines = new Set(d.map((x) => Number(/:(\d+) /.exec(x)?.[1])));
   assert.deepEqual([...lines].sort((a, b) => a - b), [12, 13, 14, 15], d.join("\n"));
+});
+
+// Platform KA 5415: one import answer per state, written once, is both PE's type and the client's; the three outcomes are
+// told apart by `outcome`, and a switch over them is exhaustive.
+test("type: a PE import answer in each state compiles through PE's type and the client's, and the outcomes are exhaustive", () => {
+  assert.deepEqual(diagnosticsOf("listings-import-5415.fixture.ts"), []);
+});
+
+test("type: an import without its requestKey, a reading answer taken for a finished one, and a reused key read as an import are refused", () => {
+  const d = diagnosticsOf("listings-import-5415-wrong.fixture.ts");
+  const lines = new Set(d.map((x) => Number(/:(\d+) /.exec(x)?.[1])));
+  assert.deepEqual([...lines].sort((a, b) => a - b), [6, 7, 9, 13, 16], d.join("\n"));
 });
 
 // PLATFORM AUDIT 464 GD-8235: PE's photo route answers 503 PHOTO_STORE_FAILED with retryable: true (photos/route.ts:80-83),
@@ -85,6 +99,9 @@ test("the statuses, request whitelists, request-key pattern and list limit are P
   assert.deepEqual([...LISTING_CREATE_FIELDS].sort(), peList(validate, "CREATE_FIELDS").sort());
   assert.deepEqual([...LISTING_PATCH_FIELDS].sort(), peList(validate, "PATCH_FIELDS").sort());
   assert.deepEqual([...LISTING_PHOTO_PATCH_FIELDS].sort(), peList(validate, "PHOTO_PATCH_FIELDS").sort());
+  assert.deepEqual([...LISTING_IMPORT_FIELDS].sort(), peList(validate, "IMPORT_FIELDS").sort());
+  assert.match(validate, /parseId\(obj\.requestKey, "requestKey", true\)/);
+  assert.equal(String(LISTING_IMPORT_REQUEST_KEY_MAX_LENGTH), /export const MAX_ID_LENGTH = (\d+);/.exec(peFile("src/lib/listings/tenant.ts"))?.[1]);
   const re = /export const REQUEST_KEY_RE = \/(.+)\/;/.exec(validate);
   assert.ok(re);
   assert.equal(LISTING_REQUEST_KEY_PATTERN.source, re[1]);
