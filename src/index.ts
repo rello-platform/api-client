@@ -184,6 +184,7 @@ export {
 export type {
   Lead,
   CreateLeadInput,
+  CreateOrFindOptions,
   EntityType,
   UpdateLeadInput,
   ListLeadsParams,

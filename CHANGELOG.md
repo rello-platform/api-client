@@ -6,6 +6,18 @@ v2.32.0), built on top of main, so its tag contains every earlier release.
 (Replaces the v2.31.0 note that 2.29.0 belonged to #10 alone; GD-1661,
 AUDIT 99.)
 
+## v2.67.0 — 2026-12-25
+
+### Added — `leads.createOrFind` can ask "does THIS agent already have the person?" (Platform KA 6138)
+
+2.65.0 and 2.66.0 are held by open PRs #47 and #50.
+
+- `createOrFind(tenantId, data, { matchWithin: "owner" })`, a new optional third argument (`CreateOrFindOptions`). Fixes the account-wide search that hands a second agent a coworker's lead id (DISCOVERED-CREATEORFIND-LINKS-A-SECOND-AGENT-TO-THE-FIRST-AGENTS-LEAD-261222). It takes effect only where an app passes it.
+- With it: one `POST /leads` carrying `matchWithin: "owner"` and `data.ownerId` (required: the agent's Rello User id), no lookup first; `created` is Rello's own answer. A lead owned by anyone else is never returned. After a 409 the lookup is by email and owner. A 400 is thrown as it came. The method's comment has the client's own refusals and what a Rello without `matchWithin` does.
+- Use it when the agent loaded, bought or typed the person, not when the person chose the agent themselves.
+- **Without the option nothing changes:** the requests and answers of 2.64.0, held by `tests/fixtures/create-or-find-2.64.0/recorded.json`.
+- `CreateLeadInput` is unchanged.
+
 ## v2.64.0 — 2026-12-20
 
 ### Added — Property Engine's listings routes, with PE's own types (SL-4, prompt 1515, KA 1494; built on a Home Insight seat for Platform)

@@ -130,6 +130,17 @@ export interface CreateLeadInput {
   entityName?: string;
 }
 
+/** `createOrFind`'s optional third argument. */
+export interface CreateOrFindOptions {
+  /**
+   * `"owner"`: match only leads the agent in `data.ownerId` already has, so
+   * that agent gets a lead of their own even when a coworker has the person.
+   * For whoever loaded, bought or typed the person, not for a person who chose
+   * the agent themselves. Left out: the account-wide search by email.
+   */
+  matchWithin?: "owner";
+}
+
 export interface UpdateLeadInput {
   email?: string;
   phone?: string;
