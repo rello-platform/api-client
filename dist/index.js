@@ -321,6 +321,19 @@ function unwrapLead(res) {
   const payload = unwrapData(res);
   return payload && typeof payload === "object" && "lead" in payload ? payload.lead : payload;
 }
+function refusal(statusCode, code, message) {
+  return new RelloError(message, statusCode, "/leads", null, { success: false, error: message, code });
+}
+function withoutExistingLeadId(error) {
+  const body = error.body;
+  if (!body?.details || typeof body.details !== "object" || !("existingLeadId" in body.details)) return error;
+  const { existingLeadId: _dropped, ...details } = body.details;
+  return new RelloError(error.message, error.statusCode, error.path, error.requestId, { ...body, details });
+}
+function withoutOtherLeads(lead) {
+  const { _forkedFrom: _forks, _duplicates: _matches, ...own } = lead;
+  return own;
+}
 var LeadsResource = class {
   constructor(transport) {
     this.transport = transport;
@@ -382,17 +395,63 @@ var LeadsResource = class {
     }
   }
   /**
-   * Find an existing lead by email, or create a new one if not found.
+   * Find a lead, or create one. What that means depends on `options`.
    *
-   * Deduplication is by exact email match (case-insensitive). If the input
-   * has no email, a new lead is always created (cannot dedup without email).
+   * ## Without `matchWithin`
    *
-   * Handles the TOCTOU race condition: if another process creates the same
-   * lead between our findByEmail and create calls, and Rello returns a
-   * conflict (409) or validation error (400), we retry findByEmail once.
-   * This prevents duplicate creation under concurrent writes.
+   * With an email in `data`, it is looked up across the whole account (exact
+   * match, any letter case), and a lookup hit is returned with
+   * `created: false`. On a miss, or without an email, `data` is POSTed. With an
+   * email, a POST that fails with a 409 or a 400 is followed by one more
+   * lookup. A failure the lookup doesn't answer is thrown.
    *
-   * @returns The lead and whether it was newly created.
+   * `created: true` means only that the POST succeeded: Rello may have
+   * answered it with a lead it already had.
+   *
+   * ## `{ matchWithin: "owner" }`: does THIS agent already have the person?
+   *
+   * Pass it to ask for this agent's lead. Without it the search is across the
+   * account, so an agent can be handed a coworker's lead. Use it when the agent
+   * (or someone for them) loaded, bought or typed the person. Don't use it when
+   * the person chose the agent themselves (an open house sign-in, an
+   * application): leave the option out.
+   *
+   * - The client sends one `POST /leads` with `matchWithin: "owner"` and your
+   *   `data.ownerId`, with no lookup first. A request that fails may be sent
+   *   again.
+   * - Rello decides whether the agent already has the person. It may match by
+   *   the Harvest Home row, a company or trust name, an email, or a phone
+   *   together with the name. Leaving out the email doesn't force a new lead.
+   * - `created` is what Rello answered. If the request had to be sent again,
+   *   `created: false` can be the lead an earlier try of this same call made.
+   * - `data.ownerId` is required: give the agent's Rello **User** id. If you
+   *   give a linked Agent id that resolves to a different User id, even a
+   *   successful insert or existing match is rejected with 422
+   *   `OWNER_MISMATCH`.
+   * - A lead whose `ownerId` isn't the one you gave is never returned.
+   * - The lead returned leaves off `_forkedFrom` and `_duplicates`, which can
+   *   name other leads.
+   * - After a 409, if the email that was sent isn't blank, the client looks at
+   *   the first page (up to 25 results) for that owner and email, and returns a
+   *   match with `created: false`. With no match, or no email, it throws the
+   *   409 without `details.existingLeadId`. A failed lookup throws its own
+   *   error.
+   * - A 400 from Rello is thrown as it came (`body.code`: `OWNER_REQUIRED`,
+   *   `PERSON_REQUIRED`, `MATCH_WITHIN_CONFLICT`, `MATCH_WITHIN_NOT_ALLOWED`, …).
+   * - The client's own refusals are a `RelloError` whose `body.code` says why:
+   *   400 `OWNER_REQUIRED` or `MATCH_WITHIN_UNKNOWN` (nothing was sent); 422
+   *   `OWNER_MISMATCH`, or `CREATE_ANSWER_UNREADABLE` (the answer had no lead,
+   *   no string `id`, or no true-or-false `created`). Check what you send and
+   *   what Rello answers before you try a refused call again: an unreadable
+   *   answer can follow a write that went through.
+   * - A missing or `undefined` `matchWithin` is the account-wide search, even
+   *   if the third argument is the text `"owner"` (the types forbid that;
+   *   plain JavaScript doesn't).
+   * - A Rello without `matchWithin` ignores it and runs its ordinary create:
+   *   it may answer a lead of another owner, or none of them (refused here), or
+   *   make this agent a lead and stop the other agent's follow-up.
+   *
+   * @returns The lead and the `created` flag described above.
    *
    * @example
    *   const { lead, created } = await rello.leads.createOrFind(tenantId, {
@@ -400,9 +459,12 @@ var LeadsResource = class {
    *     firstName: "Jane",
    *     source: "the-home-scout",
    *   });
-   *   if (!created) console.log("Existing lead:", lead.id);
+   *   if (!created) console.log("Lookup hit:", lead.id);
    */
-  async createOrFind(tenantId, data) {
+  async createOrFind(tenantId, data, options) {
+    if (options?.matchWithin !== void 0) {
+      return this.createOrFindForOwner(tenantId, data, options.matchWithin);
+    }
     if (data.email) {
       const existing = await this.findByEmail(tenantId, data.email);
       if (existing) {
@@ -424,6 +486,44 @@ var LeadsResource = class {
       }
       throw error;
     }
+  }
+  async createOrFindForOwner(tenantId, data, matchWithin) {
+    if (matchWithin !== "owner") {
+      throw refusal(400, "MATCH_WITHIN_UNKNOWN", 'createOrFind: matchWithin can only be "owner". Nothing was sent.');
+    }
+    const sent = { ...data, matchWithin };
+    const ownerId = typeof sent.ownerId === "string" ? sent.ownerId.trim() : "";
+    if (!ownerId) {
+      throw refusal(400, "OWNER_REQUIRED", 'createOrFind: matchWithin "owner" needs data.ownerId, the agent the lead is for. Nothing was sent.');
+    }
+    let res;
+    try {
+      res = await this.transport.post("/leads", tenantId, sent);
+    } catch (error) {
+      if (!(error instanceof RelloError) || error.statusCode !== 409) throw error;
+      const email = typeof sent.email === "string" && sent.email.trim() ? sent.email : null;
+      const mine = email ? await this.findByEmailAndOwner(tenantId, email, ownerId) : null;
+      if (mine) return { lead: withoutOtherLeads(mine), created: false };
+      throw withoutExistingLeadId(error);
+    }
+    const payload = unwrapData(res);
+    const lead = payload?.lead;
+    const created = payload?.created;
+    if (!lead || typeof lead.id !== "string" || typeof created !== "boolean") {
+      throw refusal(422, "CREATE_ANSWER_UNREADABLE", "createOrFind: Rello's answer didn't say which lead it is and whether it was created.");
+    }
+    if (lead.ownerId !== ownerId) {
+      throw refusal(422, "OWNER_MISMATCH", "createOrFind: Rello answered a lead that isn't owned by data.ownerId. It is not returned.");
+    }
+    return { lead: withoutOtherLeads(lead), created };
+  }
+  /** The lead with this exact email (any letter case) that this agent owns, or null. */
+  async findByEmailAndOwner(tenantId, email, ownerId) {
+    const { leads } = await this.listWithPagination(tenantId, { email, ownerId, limit: 25 });
+    const wanted = email.toLowerCase().trim();
+    return leads.find(
+      (l) => l.ownerId === ownerId && typeof l.email === "string" && l.email.toLowerCase().trim() === wanted
+    ) ?? null;
   }
   async list(tenantId, params = {}) {
     const res = await this.listWithPagination(tenantId, params);

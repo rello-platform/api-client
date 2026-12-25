@@ -1,6 +1,7 @@
 export type {
   Lead,
   CreateLeadInput,
+  CreateOrFindOptions,
   UpdateLeadInput,
   ListLeadsParams,
   ConversionScore,

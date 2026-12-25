@@ -1,0 +1,1224 @@
+[
+ {
+  "name": "found",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   }
+  ],
+  "answer": {
+   "returned": {
+    "lead": {
+     "id": "lead_1",
+     "email": "buyer@example.com",
+     "firstName": "Jane",
+     "ownerId": "user_b"
+    },
+    "created": false
+   }
+  }
+ },
+ {
+  "name": "not found",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"email\":\"Buyer@Example.com\",\"ownerId\":\"user_a\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   }
+  ],
+  "answer": {
+   "returned": {
+    "lead": {
+     "id": "lead_new",
+     "email": "buyer@example.com",
+     "firstName": "Jane",
+     "ownerId": "user_b"
+    },
+    "created": true
+   }
+  }
+ },
+ {
+  "name": "not found, and Rello says it was already there",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"email\":\"Buyer@Example.com\",\"ownerId\":\"user_a\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   }
+  ],
+  "answer": {
+   "returned": {
+    "lead": {
+     "id": "lead_1",
+     "email": "buyer@example.com",
+     "firstName": "Jane",
+     "ownerId": "user_b"
+    },
+    "created": true
+   }
+  }
+ },
+ {
+  "name": "lookup answers 404",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"email\":\"Buyer@Example.com\",\"ownerId\":\"user_a\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   }
+  ],
+  "answer": {
+   "returned": {
+    "lead": {
+     "id": "lead_new",
+     "email": "buyer@example.com",
+     "firstName": "Jane",
+     "ownerId": "user_b"
+    },
+    "created": true
+   }
+  }
+ },
+ {
+  "name": "409, then found",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"email\":\"Buyer@Example.com\",\"ownerId\":\"user_a\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   }
+  ],
+  "answer": {
+   "returned": {
+    "lead": {
+     "id": "lead_1",
+     "email": "buyer@example.com",
+     "firstName": "Jane",
+     "ownerId": "user_b"
+    },
+    "created": false
+   }
+  }
+ },
+ {
+  "name": "409, then not found",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"email\":\"Buyer@Example.com\",\"ownerId\":\"user_a\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   }
+  ],
+  "answer": {
+   "threw": {
+    "kind": "RelloError",
+    "message": "Rello API error 409: /leads",
+    "statusCode": 409,
+    "path": "/leads",
+    "body": {
+     "success": false,
+     "error": "A lead with this contact info already exists",
+     "code": "DUPLICATE_LEAD",
+     "details": {
+      "existingLeadId": "lead_1"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "400, then found",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"email\":\"Buyer@Example.com\",\"ownerId\":\"user_a\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   }
+  ],
+  "answer": {
+   "returned": {
+    "lead": {
+     "id": "lead_1",
+     "email": "buyer@example.com",
+     "firstName": "Jane",
+     "ownerId": "user_b"
+    },
+    "created": false
+   }
+  }
+ },
+ {
+  "name": "400, then not found",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"email\":\"Buyer@Example.com\",\"ownerId\":\"user_a\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   }
+  ],
+  "answer": {
+   "threw": {
+    "kind": "RelloValidationError",
+    "message": "Validation error: /leads",
+    "statusCode": 400,
+    "path": "/leads",
+    "body": {
+     "success": false,
+     "error": "Invalid lead data",
+     "code": "VALIDATION_ERROR"
+    }
+   }
+  }
+ },
+ {
+  "name": "no email",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"phone\":\"8015551234\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   }
+  ],
+  "answer": {
+   "returned": {
+    "lead": {
+     "id": "lead_new",
+     "email": "buyer@example.com",
+     "firstName": "Jane",
+     "ownerId": "user_b"
+    },
+    "created": true
+   }
+  }
+ },
+ {
+  "name": "no email, 409",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"phone\":\"8015551234\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   }
+  ],
+  "answer": {
+   "threw": {
+    "kind": "RelloError",
+    "message": "Rello API error 409: /leads",
+    "statusCode": 409,
+    "path": "/leads",
+    "body": {
+     "success": false,
+     "error": "A lead with this contact info already exists",
+     "code": "DUPLICATE_LEAD",
+     "details": {
+      "existingLeadId": "lead_1"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "network failure on the lookup",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   }
+  ],
+  "answer": {
+   "threw": {
+    "kind": "RelloUnavailableError",
+    "message": "Network error: fetch failed",
+    "statusCode": 503,
+    "path": "",
+    "body": null,
+    "retryAfter": 5
+   }
+  }
+ },
+ {
+  "name": "network failure on the create",
+  "requests": [
+   {
+    "url": "https://rello.invalid/api/v1/leads?email=Buyer%40Example.com&search=Buyer%40Example.com&limit=25",
+    "method": "GET",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": null,
+    "options": [
+     "method",
+     "headers",
+     "signal"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"email\":\"Buyer@Example.com\",\"ownerId\":\"user_a\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"email\":\"Buyer@Example.com\",\"ownerId\":\"user_a\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   },
+   {
+    "url": "https://rello.invalid/api/v1/leads",
+    "method": "POST",
+    "headers": [
+     [
+      "Content-Type",
+      "application/json"
+     ],
+     [
+      "Authorization",
+      "Bearer test-key"
+     ],
+     [
+      "X-App-Slug",
+      "home-ready"
+     ],
+     [
+      "X-Tenant-Id",
+      "tenant_1"
+     ],
+     [
+      "X-API-Version",
+      "v1"
+     ],
+     [
+      "X-Request-Id",
+      "<id>"
+     ]
+    ],
+    "body": "{\"firstName\":\"Jane\",\"lastName\":\"Doe\",\"email\":\"Buyer@Example.com\",\"ownerId\":\"user_a\"}",
+    "options": [
+     "method",
+     "headers",
+     "signal",
+     "body"
+    ]
+   }
+  ],
+  "answer": {
+   "threw": {
+    "kind": "RelloUnavailableError",
+    "message": "Network error: fetch failed",
+    "statusCode": 503,
+    "path": "",
+    "body": null,
+    "retryAfter": 5
+   }
+  }
+ }
+]
