@@ -199,6 +199,78 @@ test("a create that fails is retried with matchWithin every time and never falls
   assert.deepEqual(requests.map((r) => [r.method, r.body.matchWithin]), [["POST", "owner"], ["POST", "owner"], ["POST", "owner"]]);
 });
 
+// Every underscore field Rello's create answer carries (queries.ts createLead). Two of them can name other leads.
+const ABOUT_OTHERS = {
+  _forkedFrom: [{ leadId: "lead_theirs", ownerId: "user_b" }],
+  _duplicates: [{ id: "lead_theirs", matchedOn: "email" }],
+};
+const ABOUT_ITSELF = {
+  ...MINE,
+  isDuplicate: true,
+  matchedOn: "email",
+  customFields: { _duplicates: "the caller's own key" },
+  _created: false,
+  _homeReadyInviteSent: false,
+  _homeReadyMloName: null,
+};
+
+test("with the option, the lead answered to the POST carries no data about other leads; every other field is as sent", async () => {
+  const { result, error } = await run([answered({ ...ABOUT_ITSELF, ...ABOUT_OTHERS }, false)]);
+  assert.equal(error, undefined);
+  assert.deepEqual(result, { lead: ABOUT_ITSELF, created: false });
+});
+
+test("with the option, the lead found after a 409 carries no data about other leads either", async () => {
+  const { result, error } = await run([refused(409, "DUPLICATE_LEAD"), listed({ ...ABOUT_ITSELF, ...ABOUT_OTHERS })]);
+  assert.equal(error, undefined);
+  assert.deepEqual(result, { lead: ABOUT_ITSELF, created: false });
+});
+
+test("without the option nothing is left off the lead", async () => {
+  const lead = { ...ABOUT_ITSELF, ...ABOUT_OTHERS };
+  const hit = await run([listed(lead)], PERSON, {});
+  assert.deepEqual(hit.result, { lead, created: false });
+  const posted = await run([listed(), answered(lead, true)], PERSON, {});
+  assert.deepEqual(posted.result, { lead, created: true });
+});
+
+test("after a 409 the email looked up is the one that was sent, even if the caller has changed its object since", async () => {
+  const data = { ...PERSON };
+  const next = { id: "lead_next", email: "next@example.com", ownerId: OWNER };
+  const changeThenRefuse = () => {
+    data.email = "next@example.com";
+    return refused(409, "DUPLICATE_LEAD")();
+  };
+  const { requests, result, error } = await run([changeThenRefuse, listed(next, MINE)], data);
+  assert.equal(error, undefined);
+  assert.equal(requests[0].body.email, PERSON.email);
+  assert.equal(requests[1].query.email, PERSON.email);
+  assert.deepEqual(result, { lead: MINE, created: false });
+});
+
+test("after a 409 the owner looked up is the one that was sent, even if the caller has changed its object since", async () => {
+  const data = { ...PERSON };
+  const changeThenRefuse = () => {
+    data.ownerId = "user_b";
+    return refused(409, "DUPLICATE_LEAD")();
+  };
+  const { requests, result, error } = await run([changeThenRefuse, listed(THEIRS, MINE)], data);
+  assert.equal(error, undefined);
+  assert.equal(requests[1].query.ownerId, OWNER);
+  assert.deepEqual(result, { lead: MINE, created: false });
+});
+
+test("after a 409, an email that is blank after trimming matches nothing: the 409 goes on", async () => {
+  for (const email of ["", "   ", " \t\n", 42]) {
+    const blank = { id: "lead_blank", email: "", ownerId: OWNER };
+    const { requests, result, error } = await run([refused(409, "DUPLICATE_LEAD", { existingLeadId: "lead_theirs" }), listed(blank)], { ...PERSON, email });
+    assert.equal(result, undefined, JSON.stringify(email));
+    assert.equal(error.statusCode, 409, JSON.stringify(email));
+    assert.equal(requests.length, 1, JSON.stringify(email));
+    assert.ok(!everything(error).includes("lead_theirs"));
+  }
+});
+
 test("the option's type is exported", () => {
   const types = readFileSync(new URL("../dist/index.d.ts", import.meta.url), "utf8");
   assert.match(types, /interface CreateOrFindOptions \{[\s\S]*?matchWithin\?: "owner";/);

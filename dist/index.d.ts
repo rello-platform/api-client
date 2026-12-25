@@ -389,48 +389,63 @@ declare class LeadsResource {
      */
     findByEmail(tenantId: string, email: string): Promise<Lead | null>;
     /**
-     * Find an existing lead by email, or create a new one if not found.
+     * Find a lead, or create one. What that means depends on `options`.
      *
-     * Deduplication is by exact email match (case-insensitive). If the input
-     * has no email, a new lead is always created (cannot dedup without email).
+     * ## Without `matchWithin`
      *
-     * Handles the TOCTOU race condition: if another process creates the same
-     * lead between our findByEmail and create calls, and Rello returns a
-     * conflict (409) or validation error (400), we retry findByEmail once.
-     * This prevents duplicate creation under concurrent writes.
+     * With an email in `data`, it is looked up across the whole account (exact
+     * match, any letter case), and a lookup hit is returned with
+     * `created: false`. On a miss, or without an email, `data` is POSTed. With an
+     * email, a POST that fails with a 409 or a 400 is followed by one more
+     * lookup. A failure the lookup doesn't answer is thrown.
      *
-     * @returns The lead and whether it was newly created.
+     * `created: true` means only that the POST succeeded: Rello may have
+     * answered it with a lead it already had.
      *
      * ## `{ matchWithin: "owner" }`: does THIS agent already have the person?
      *
-     * Without the option the search is across the whole account, so an agent can
-     * be handed a coworker's lead. With it, only the agent named in
-     * `data.ownerId` is asked about, and they get a lead of their own even when a
-     * coworker has the person. Use it when the agent (or someone for them) loaded,
-     * bought or typed the person. Don't use it when the person chose the agent
-     * themselves (an open house sign-in, an application): leave the option out.
+     * Pass it to ask for this agent's lead. Without it the search is across the
+     * account, so an agent can be handed a coworker's lead. Use it when the agent
+     * (or someone for them) loaded, bought or typed the person. Don't use it when
+     * the person chose the agent themselves (an open house sign-in, an
+     * application): leave the option out.
      *
-     * - One `POST /leads` with `matchWithin: "owner"`; no lookup first. Rello
-     *   decides once, under its own locks. `created` is what Rello answered. If
-     *   the request had to be tried again, `created: false` can be the lead an
-     *   earlier try of this same call made.
-     * - `data.ownerId` is required and must be the agent's Rello **User** id.
-     *   Rello also takes an Agent id on a create, but answers with the User id, so
-     *   this method refuses that answer AFTER the lead has been made.
-     * - A lead whose `ownerId` isn't the one asked for is never returned.
-     * - After a 409 the lead is looked up by email and owner; if this agent has
-     *   none, the 409 is thrown, without the `existingLeadId` Rello may have put
-     *   in it. A failed lookup throws its own error.
-     * - A 400 is thrown as it came (`body.code`: `OWNER_REQUIRED`,
+     * - The client sends one `POST /leads` with `matchWithin: "owner"` and your
+     *   `data.ownerId`, with no lookup first. A request that fails may be sent
+     *   again.
+     * - Rello decides whether the agent already has the person. It may match by
+     *   the Harvest Home row, a company or trust name, an email, or a phone
+     *   together with the name. Leaving out the email doesn't force a new lead.
+     * - `created` is what Rello answered. If the request had to be sent again,
+     *   `created: false` can be the lead an earlier try of this same call made.
+     * - `data.ownerId` is required: give the agent's Rello **User** id. If you
+     *   give a linked Agent id that resolves to a different User id, even a
+     *   successful insert or existing match is rejected with 422
+     *   `OWNER_MISMATCH`.
+     * - A lead whose `ownerId` isn't the one you gave is never returned.
+     * - The lead returned leaves off `_forkedFrom` and `_duplicates`, which can
+     *   name other leads.
+     * - After a 409, if the email that was sent isn't blank, the client looks at
+     *   the first page (up to 25 results) for that owner and email, and returns a
+     *   match with `created: false`. With no match, or no email, it throws the
+     *   409 without `details.existingLeadId`. A failed lookup throws its own
+     *   error.
+     * - A 400 from Rello is thrown as it came (`body.code`: `OWNER_REQUIRED`,
      *   `PERSON_REQUIRED`, `MATCH_WITHIN_CONFLICT`, `MATCH_WITHIN_NOT_ALLOWED`, …).
-     * - Refused by this client, as a `RelloError` whose `body.code` says why:
+     * - The client's own refusals are a `RelloError` whose `body.code` says why:
      *   400 `OWNER_REQUIRED` or `MATCH_WITHIN_UNKNOWN` (nothing was sent); 422
-     *   `OWNER_MISMATCH` (the lead answered is not this agent's) or
-     *   `CREATE_ANSWER_UNREADABLE` (no lead, or no `created`, in the answer).
-     *   Sending the same thing again gets the same answer, so don't retry them.
+     *   `OWNER_MISMATCH`, or `CREATE_ANSWER_UNREADABLE` (the answer had no lead,
+     *   no string `id`, or no true-or-false `created`). Check what you send and
+     *   what Rello answers before you try a refused call again: an unreadable
+     *   answer can follow a write that went through.
+     * - A missing or `undefined` `matchWithin` is the account-wide search, even
+     *   if the third argument is the text `"owner"` (the types forbid that;
+     *   plain JavaScript doesn't).
      * - A Rello without `matchWithin` ignores it and runs its ordinary create:
      *   it may answer a lead of another owner, or none of them (refused here), or
      *   make this agent a lead and stop the other agent's follow-up.
+     *
+     * @returns The lead and the `created` flag described above.
      *
      * @example
      *   const { lead, created } = await rello.leads.createOrFind(tenantId, {
@@ -438,7 +453,7 @@ declare class LeadsResource {
      *     firstName: "Jane",
      *     source: "the-home-scout",
      *   });
-     *   if (!created) console.log("Existing lead:", lead.id);
+     *   if (!created) console.log("Lookup hit:", lead.id);
      */
     createOrFind(tenantId: string, data: CreateLeadInput, options?: CreateOrFindOptions): Promise<{
         lead: Lead;

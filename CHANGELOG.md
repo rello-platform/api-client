@@ -13,7 +13,12 @@ AUDIT 99.)
 2.65.0 and 2.66.0 are held by open PRs #47 and #50.
 
 - `createOrFind(tenantId, data, { matchWithin: "owner" })`, a new optional third argument (`CreateOrFindOptions`). Fixes the account-wide search that hands a second agent a coworker's lead id (DISCOVERED-CREATEORFIND-LINKS-A-SECOND-AGENT-TO-THE-FIRST-AGENTS-LEAD-261222). It takes effect only where an app passes it.
-- With it: one `POST /leads` carrying `matchWithin: "owner"` and `data.ownerId` (required: the agent's Rello User id), no lookup first; `created` is Rello's own answer. A lead owned by anyone else is never returned. After a 409 the lookup is by email and owner. A 400 is thrown as it came. The method's comment has the client's own refusals and what a Rello without `matchWithin` does.
+- Pass `{ matchWithin: "owner" }` to ask for this owner's lead. The client sends one logical `POST /leads` with your `data.ownerId` and no lookup first. Transport retries can repeat it. Rello may match by the Harvest Home row, a company or trust name, an email, or a phone together with the name; leaving out the email doesn't force a new lead.
+- On a successful POST the client checks the owner of the lead answered and uses Rello's `created` flag. The lead returned leaves off `_forkedFrom` and `_duplicates`, which can name other leads.
+- After a 409, if the email that was sent isn't blank, the client looks at the first page (up to 25 results) for that owner and email, and returns a match with `created: false`. With no match, or no email, it rethrows the 409 without `details.existingLeadId`. A failed lookup throws its own error. A 400 from Rello is thrown as it came.
+- `data.ownerId` is required: the agent's Rello User id. A linked Agent id that resolves to a different User id is rejected with 422 `OWNER_MISMATCH`, even after a successful insert or existing match. An unreadable answer (422 `CREATE_ANSWER_UNREADABLE`) can follow a write that went through.
+- A missing or `undefined` `matchWithin` is the account-wide search, even if the third argument is the text `"owner"`.
+- The method's comment now says what holds without the option too: the old promises about a retry on 400, about duplicates and about `created` were too wide.
 - Use it when the agent loaded, bought or typed the person, not when the person chose the agent themselves.
 - **Without the option nothing changes:** the requests and answers of 2.64.0, held by `tests/fixtures/create-or-find-2.64.0/recorded.json`.
 - `CreateLeadInput` is unchanged.
