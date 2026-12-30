@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { RelloError } from "../errors.js";
 import type { Transport } from "../transport.js";
 import type {
@@ -5,6 +6,9 @@ import type {
   Lead,
   CreateLeadInput,
   UpdateLeadInput,
+  LeadEmailChange,
+  LeadUpdateMeta,
+  LeadUpdateResult,
   ListLeadsParams,
   ConversionScore,
   LeadsPage,
@@ -50,6 +54,31 @@ function unwrapLead(res: unknown): Lead {
     : (payload as Lead);
 }
 
+/** `meta.emailChange` as Rello's lead PATCH answers it (`EmailChangeNote` in its `src/lib/leads/corrected-email.ts`). */
+const EMAIL_CHANGE: z.ZodType<LeadEmailChange> = z.discriminatedUnion("outcome", [
+  z.object({
+    outcome: z.literal("kept"),
+    reason: z.enum(["bounced", "undeliverable", "suppressed", "replaced", "proven"]),
+    email: z.string(),
+    stillWritingTo: z.string().nullable(),
+    message: z.string(),
+  }),
+  z.object({
+    outcome: z.literal("put_back"),
+    reason: z.enum(["bounced", "undeliverable", "suppressed"]),
+    email: z.string(),
+    replaced: z.string().nullable(),
+    message: z.string(),
+  }),
+]);
+
+/** The `meta` beside an updated lead. Missing or odd: undefined, never an error and never a guess. */
+function readUpdateMeta(res: unknown): LeadUpdateMeta | undefined {
+  const meta = res && typeof res === "object" && "success" in res && "data" in res ? (res as { meta?: unknown }).meta : undefined;
+  const said = meta && typeof meta === "object" ? EMAIL_CHANGE.safeParse((meta as { emailChange?: unknown }).emailChange) : undefined;
+  return said?.success ? { emailChange: said.data } : undefined;
+}
+
 /** A refusal this client makes itself, in the shape of Rello's own error body. */
 function refusal(statusCode: number, code: string, message: string): RelloError {
   return new RelloError(message, statusCode, "/leads", null, { success: false, error: message, code });
@@ -85,6 +114,23 @@ export class LeadsResource {
   async update(tenantId: string, id: string, data: UpdateLeadInput): Promise<Lead> {
     const res = await this.transport.patch<unknown>(`/leads/${id}`, tenantId, data);
     return unwrapLead(res);
+  }
+
+  /**
+   * `update()`, with what Rello says about it beside the lead: the same request, retries and errors.
+   *
+   * For an app whose user corrects an email. `meta.emailChange` is there when the address that was sent didn't become the
+   * lead's (`kept`, with the reason), or when it did and no email goes to it (`put_back`). With no `meta`, compare
+   * `lead.email` with the address that was sent: a reason this version doesn't know also arrives as no `meta`.
+   *
+   * @example
+   *   const { lead, meta } = await rello.leads.updateWithMeta(tenantId, leadId, { email: typed, emailWas: shown });
+   *   if (meta?.emailChange?.outcome === "kept") tellTheUser(meta.emailChange);
+   */
+  async updateWithMeta(tenantId: string, id: string, data: UpdateLeadInput): Promise<LeadUpdateResult> {
+    const res = await this.transport.patch<unknown>(`/leads/${id}`, tenantId, data);
+    const meta = readUpdateMeta(res);
+    return { lead: unwrapLead(res), ...(meta ? { meta } : {}) };
   }
 
   /**

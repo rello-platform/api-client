@@ -143,6 +143,15 @@ export interface CreateOrFindOptions {
 
 export interface UpdateLeadInput {
   email?: string;
+  /**
+   * Beside `email`: the address the person saw when they changed it. Send it only when a person changed the email, never with
+   * a stored one that rides along. It tells Rello that they saw the lead's present address and meant to replace it. If it is
+   * that address (letter case and edge spaces aside), `email` may also take the place of one the lead typed or confirmed, and
+   * one that was replaced earlier may come back. Rello can still keep the present address, for example when mail to the new one
+   * has bounced: `meta.emailChange` in the answer to `updateWithMeta()` then says so. Null and empty count as not sent; a value
+   * that isn't an email is a 400.
+   */
+  emailWas?: string | null;
   phone?: string;
   firstName?: string;
   lastName?: string;
@@ -157,6 +166,48 @@ export interface UpdateLeadInput {
   assignedAgentId?: string;
   assignedMloId?: string;
   [key: string]: unknown;
+}
+
+/** Why an address isn't written to, or didn't become the lead's. `proven`: the lead typed or confirmed the one they have. */
+export type LeadEmailReason = "bounced" | "undeliverable" | "suppressed" | "replaced" | "proven";
+
+/** The email that was sent did not become the lead's. The other fields were saved. */
+export interface LeadEmailKept {
+  outcome: "kept";
+  reason: LeadEmailReason;
+  /** The address that was sent. */
+  email: string;
+  /** The lead's address, unchanged. Null: the lead has none. */
+  stillWritingTo: string | null;
+  message: string;
+}
+
+/** An address that had been replaced is the lead's again, and no email goes to it. */
+export interface LeadEmailPutBack {
+  outcome: "put_back";
+  /** The stop or bounce it carries. */
+  reason: Exclude<LeadEmailReason, "replaced" | "proven">;
+  /** The address that was sent: the lead's email now. */
+  email: string;
+  /** The address it took the place of. */
+  replaced: string | null;
+  message: string;
+}
+
+export type LeadEmailChange = LeadEmailKept | LeadEmailPutBack;
+
+/** What Rello says about an update beside the lead (`LeadDetailUpdateMeta` in Rello's `PATCH /api/leads/[id]`). */
+export interface LeadUpdateMeta {
+  emailChange?: LeadEmailChange;
+}
+
+export interface LeadUpdateResult {
+  lead: Lead;
+  /**
+   * Missing when Rello said nothing, and also when it said something this client can't read. So a missing `meta` alone doesn't
+   * prove that an email was taken: compare `lead.email`.
+   */
+  meta?: LeadUpdateMeta;
 }
 
 export interface ListLeadsParams {
