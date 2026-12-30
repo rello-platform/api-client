@@ -5,6 +5,7 @@ const edit: UpdateLeadInput = { email: "b@example.test", emailWas: "a@example.te
 
 export async function correct(rello: RelloClient): Promise<string | null> {
   const lead: Lead = await rello.leads.update("t", "l", edit);
+  await rello.leads.update("t", "l", { email: "b@example.test", emailWas: null }); // nothing said, as main's type let it through
   const result: LeadUpdateResult = await rello.leads.updateWithMeta("t", "l", edit);
   const meta: LeadUpdateMeta | undefined = result.meta;
   const change: LeadEmailChange | undefined = meta?.emailChange;

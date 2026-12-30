@@ -12,9 +12,9 @@ AUDIT 99.)
 
 2.65.0 and 2.66.0 are held by open PRs #47 and #50.
 
-- `UpdateLeadInput.emailWas?: string`: the address the person saw when they changed the email. Rello takes it on the lead PATCH since Rello #3592 (6936b185). The type took any key before, so what is sent doesn't change.
+- `UpdateLeadInput.emailWas?: string | null`: the address the person saw when they changed the email. It says that they meant to replace that one; Rello can still keep it, for example when mail to the new one has bounced, and `meta.emailChange` then says so. Null counts as not sent. Rello takes it on the lead PATCH since Rello #3592 (6936b185). The type took any key before, so what is sent doesn't change.
 - `leads.updateWithMeta(tenantId, id, data)` answers `{ lead, meta? }`. It makes `update()`'s request, with its retries and its errors. `meta.emailChange` is Rello's: `kept` (the address sent did not become the lead's: `bounced`, `undeliverable`, `suppressed`, `replaced` or `proven`, and `stillWritingTo`), or `put_back` (it is the lead's again and no email goes to it).
-- A `meta` that is missing, or that this client can't read, is missing in the answer. It is never an error and never read as `kept`. So a missing `meta` alone doesn't prove that the address was taken: compare `lead.email`.
+- A `meta` that is missing, or that this client can't read, is missing in the answer. It is never an error and never read as `kept`. A reason this version doesn't know also arrives as no `meta`. So a missing `meta` alone doesn't prove that the address was taken: compare `lead.email` with the address that was sent.
 - New types: `LeadEmailChange`, `LeadEmailKept`, `LeadEmailPutBack`, `LeadEmailReason`, `LeadUpdateMeta`, `LeadUpdateResult`.
 - **`update()` is unchanged:** the requests, answers and errors of 2.67.0, held by `tests/fixtures/leads-update-2.67.0/recorded.json`.
 

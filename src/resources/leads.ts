@@ -120,7 +120,8 @@ export class LeadsResource {
    * `update()`, with what Rello says about it beside the lead: the same request, retries and errors.
    *
    * For an app whose user corrects an email. `meta.emailChange` is there when the address that was sent didn't become the
-   * lead's (`kept`, with the reason), or when it did and no email goes to it (`put_back`).
+   * lead's (`kept`, with the reason), or when it did and no email goes to it (`put_back`). With no `meta`, compare
+   * `lead.email` with the address that was sent: a reason this version doesn't know also arrives as no `meta`.
    *
    * @example
    *   const { lead, meta } = await rello.leads.updateWithMeta(tenantId, leadId, { email: typed, emailWas: shown });

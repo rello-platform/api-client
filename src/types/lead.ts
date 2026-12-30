@@ -145,10 +145,13 @@ export interface UpdateLeadInput {
   email?: string;
   /**
    * Beside `email`: the address the person saw when they changed it. Send it only when a person changed the email, never with
-   * a stored one that rides along. If it is the lead's email at that moment (letter case and edge spaces aside), `email` takes
-   * its place, also where the lead had typed or confirmed it. Empty counts as not sent; a value that isn't an email is a 400.
+   * a stored one that rides along. It tells Rello that they saw the lead's present address and meant to replace it. If it is
+   * that address (letter case and edge spaces aside), `email` may also take the place of one the lead typed or confirmed, and
+   * one that was replaced earlier may come back. Rello can still keep the present address, for example when mail to the new one
+   * has bounced: `meta.emailChange` in the answer to `updateWithMeta()` then says so. Null and empty count as not sent; a value
+   * that isn't an email is a 400.
    */
-  emailWas?: string;
+  emailWas?: string | null;
   phone?: string;
   firstName?: string;
   lastName?: string;
